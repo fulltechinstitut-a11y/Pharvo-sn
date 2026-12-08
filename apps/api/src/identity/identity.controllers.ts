@@ -1,0 +1,224 @@
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
+import { NotFoundError } from '../common/errors';
+import { parseBody } from '../common/validation';
+import { AccessLogService } from './access-log.service';
+import { AuthService } from './auth.service';
+import type { AuthContext, RequestMeta } from './auth.types';
+import { AllowPendingMfa, CurrentAuth, Meta, Public } from './decorators';
+import { DevicesService } from './devices.service';
+import { requireOwner } from './governance';
+import { UsersService } from './users.service';
+
+const uuid = z.string().uuid();
+const reasonBody = z.object({ reason: z.string().trim().min(3).max(500) });
+const deviceCredentials = { deviceId: z.string().min(1), deviceSecret: z.string().min(1) };
+
+function idParam(value: string): string {
+  if (!uuid.safeParse(value).success) throw new NotFoundError('Ressource introuvable');
+  return value;
+}
+
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Public()
+  @Post('login')
+  @HttpCode(200)
+  login(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    const input = parseBody(
+      z.object({ ...deviceCredentials, login: z.string().min(1), password: z.string().min(1) }),
+      body,
+    );
+    return this.auth.loginWithPassword(input, meta);
+  }
+
+  @Public()
+  @Post('pin-login')
+  @HttpCode(200)
+  pinLogin(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    const input = parseBody(
+      z.object({ ...deviceCredentials, login: z.string().min(1), pin: z.string().min(1) }),
+      body,
+    );
+    return this.auth.loginWithPin(input, meta);
+  }
+
+  @AllowPendingMfa()
+  @Get('me')
+  me(@CurrentAuth() auth: AuthContext) {
+    return this.auth.me(auth);
+  }
+
+  @AllowPendingMfa()
+  @Post('mfa/setup')
+  @HttpCode(200)
+  setupMfa(@CurrentAuth() auth: AuthContext) {
+    return this.auth.setupMfa(auth);
+  }
+
+  @AllowPendingMfa()
+  @Post('mfa/activate')
+  @HttpCode(204)
+  async activateMfa(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: unknown,
+    @Meta() meta: RequestMeta,
+  ) {
+    const { code } = parseBody(z.object({ code: z.string() }), body);
+    await this.auth.activateMfa(auth, code, meta);
+  }
+
+  @AllowPendingMfa()
+  @Post('mfa/verify')
+  @HttpCode(204)
+  async verifyMfa(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: unknown,
+    @Meta() meta: RequestMeta,
+  ) {
+    const { code } = parseBody(z.object({ code: z.string() }), body);
+    await this.auth.verifyMfa(auth, code, meta);
+  }
+
+  @AllowPendingMfa()
+  @Post('logout')
+  @HttpCode(204)
+  async logout(@CurrentAuth() auth: AuthContext, @Meta() meta: RequestMeta) {
+    await this.auth.logout(auth, meta);
+  }
+
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: unknown,
+    @Meta() meta: RequestMeta,
+  ) {
+    const input = parseBody(
+      z.object({ currentPassword: z.string(), newPassword: z.string() }),
+      body,
+    );
+    await this.auth.changePassword(auth, input.currentPassword, input.newPassword, meta);
+  }
+
+  @Get('sessions')
+  sessions(@CurrentAuth() auth: AuthContext) {
+    return this.auth.listSessions(auth);
+  }
+
+  @Post('sessions/:id/revoke')
+  @HttpCode(204)
+  async revokeSession(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Meta() meta: RequestMeta,
+  ) {
+    await this.auth.revokeSession(auth, idParam(id), meta);
+  }
+}
+
+@Controller('users')
+export class UsersController {
+  constructor(
+    private readonly users: UsersService,
+    private readonly accessLog: AccessLogService,
+  ) {}
+
+  @Get()
+  list(@CurrentAuth() auth: AuthContext) {
+    return this.users.list(auth);
+  }
+
+  @Post()
+  async create(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    // Droits vérifiés avant la validation : un refus est toujours un refus journalisé.
+    await requireOwner(auth, this.accessLog, 'users.create');
+    const input = parseBody(
+      z.object({
+        fullName: z.string().trim().min(2).max(120),
+        login: z.string().trim().min(3).max(40),
+        password: z.string(),
+        pin: z.string().optional(),
+        isOwner: z.boolean().optional(),
+      }),
+      body,
+    );
+    return this.users.create(auth, input);
+  }
+
+  @Post(':id/suspend')
+  @HttpCode(200)
+  async suspend(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await requireOwner(auth, this.accessLog, 'users.suspend');
+    return this.users.suspend(auth, idParam(id), parseBody(reasonBody, body).reason);
+  }
+
+  @Post(':id/reactivate')
+  @HttpCode(200)
+  async reactivate(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await requireOwner(auth, this.accessLog, 'users.reactivate');
+    return this.users.reactivate(auth, idParam(id), parseBody(reasonBody, body).reason);
+  }
+
+  @Post(':id/disable')
+  @HttpCode(200)
+  async disable(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await requireOwner(auth, this.accessLog, 'users.disable');
+    return this.users.disable(auth, idParam(id), parseBody(reasonBody, body).reason);
+  }
+
+  @Post(':id/pin')
+  @HttpCode(204)
+  async setPin(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await requireOwner(auth, this.accessLog, 'users.set_pin');
+    await this.users.setPin(auth, idParam(id), parseBody(z.object({ pin: z.string() }), body).pin);
+  }
+}
+
+@Controller('devices')
+export class DevicesController {
+  constructor(
+    private readonly devices: DevicesService,
+    private readonly accessLog: AccessLogService,
+  ) {}
+
+  @Get()
+  list(@CurrentAuth() auth: AuthContext) {
+    return this.devices.list(auth);
+  }
+
+  @Post()
+  async register(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await requireOwner(auth, this.accessLog, 'devices.register');
+    const input = parseBody(
+      z.object({ name: z.string().trim().min(2).max(80), kind: z.enum(['pos', 'backoffice']) }),
+      body,
+    );
+    return this.devices.register(auth, input.name, input.kind);
+  }
+
+  @Post(':id/revoke')
+  @HttpCode(200)
+  async revoke(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await requireOwner(auth, this.accessLog, 'devices.revoke');
+    return this.devices.revoke(auth, idParam(id), parseBody(reasonBody, body).reason);
+  }
+}
+
+@Controller('access-log')
+export class AccessLogController {
+  constructor(private readonly accessLog: AccessLogService) {}
+
+  @Get()
+  async list(@CurrentAuth() auth: AuthContext, @Query('limit') limit?: string) {
+    await requireOwner(auth, this.accessLog, 'access_log.list');
+    const n = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    return this.accessLog.list(auth.tenantId, n);
+  }
+}

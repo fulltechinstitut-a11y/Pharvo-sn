@@ -1,0 +1,40 @@
+/** Erreurs applicatives traduites en réponses HTTP par AppExceptionFilter. */
+export abstract class AppError extends Error {
+  abstract readonly status: number;
+  /** Code stable, exploitable par les clients (caisse, back-office). */
+  abstract readonly code: string;
+}
+
+export class ValidationError extends AppError {
+  readonly status = 400;
+  readonly code = 'validation_error';
+}
+
+export class UnauthorizedError extends AppError {
+  readonly status = 401;
+  readonly code: string;
+  constructor(message = 'Authentification requise', code = 'unauthorized') {
+    super(message);
+    this.code = code;
+  }
+}
+
+export class ForbiddenError extends AppError {
+  readonly status = 403;
+  readonly code = 'forbidden';
+}
+
+export class NotFoundError extends AppError {
+  readonly status = 404;
+  readonly code = 'not_found';
+}
+
+export class ConflictError extends AppError {
+  readonly status = 409;
+  readonly code = 'conflict';
+}
+
+export class AccountLockedError extends AppError {
+  readonly status = 423;
+  readonly code = 'account_locked';
+}

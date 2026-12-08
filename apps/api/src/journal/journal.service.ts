@@ -98,6 +98,14 @@ export class JournalService {
    * Idempotent : un renvoi du même identifiant avec le même contenu renvoie l'opération existante.
    */
   async append(tenantId: string, input: unknown): Promise<AppendResult> {
+    return this.db.withTenant(tenantId, (client) => this.appendWith(client, tenantId, input));
+  }
+
+  /**
+   * Variante transactionnelle : ajoute l'opération dans la transaction `client` (ouverte par
+   * DatabaseService.withTenant), pour l'écrire atomiquement avec un changement de référentiel.
+   */
+  async appendWith(client: PoolClient, tenantId: string, input: unknown): Promise<AppendResult> {
     const parsed = operationEnvelopeSchema.safeParse(input);
     if (!parsed.success) throw new InvalidOperationError(parsed.error.message);
     const op = parsed.data;
@@ -108,64 +116,62 @@ export class JournalService {
       throw new InvalidOperationError('Une contre-opération exige un motif');
     }
 
-    return this.db.withTenant(tenantId, async (client) => {
-      // Verrou de la tête de chaîne : sérialise les ajouts d'une même officine.
-      const head = await client.query<{ last_seq: string; last_hash: string }>(
-        'SELECT last_seq, last_hash FROM tenant_chain_heads WHERE tenant_id = $1 FOR UPDATE',
-        [tenantId],
-      );
-      if (head.rowCount === 0) throw new TenantMismatchError('Officine inconnue');
+    // Verrou de la tête de chaîne : sérialise les ajouts d'une même officine.
+    const head = await client.query<{ last_seq: string; last_hash: string }>(
+      'SELECT last_seq, last_hash FROM tenant_chain_heads WHERE tenant_id = $1 FOR UPDATE',
+      [tenantId],
+    );
+    if (head.rowCount === 0) throw new TenantMismatchError('Officine inconnue');
 
-      const existing = await this.findById(client, op.id);
-      if (existing) {
-        if (clientContent(existing) !== clientContent(op)) {
-          throw new IdempotencyConflictError(
-            `L'identifiant ${op.id} existe déjà avec un contenu différent`,
-          );
-        }
-        return { operation: existing, duplicate: true };
+    const existing = await this.findById(client, op.id);
+    if (existing) {
+      if (clientContent(existing) !== clientContent(op)) {
+        throw new IdempotencyConflictError(
+          `L'identifiant ${op.id} existe déjà avec un contenu différent`,
+        );
       }
+      return { operation: existing, duplicate: true };
+    }
 
-      const seq = Number(head.rows[0]!.last_seq) + 1;
-      const prevHash = head.rows[0]!.last_hash;
-      const entry = toJournalEntry(op, seq, new Date());
-      const hash = chainHash(prevHash, entry);
+    const seq = Number(head.rows[0]!.last_seq) + 1;
+    const prevHash = head.rows[0]!.last_hash;
+    const entry = toJournalEntry(op, seq, new Date());
+    const hash = chainHash(prevHash, entry);
 
-      await client
-        .query(
-          `INSERT INTO operations (${COLUMNS})
+    await client
+      .query(
+        `INSERT INTO operations (${COLUMNS})
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-          [
-            entry.id,
-            entry.tenantId,
-            entry.seq,
-            entry.type,
-            entry.authorId,
-            entry.deviceId,
-            entry.cashSessionId,
-            entry.localTs,
-            entry.serverTs,
-            entry.amountXof,
-            entry.linkedOperationId,
-            entry.reason,
-            JSON.stringify(entry.payload),
-            prevHash,
-            hash,
-          ],
-        )
-        .catch((err: { code?: string }) => {
-          // Identifiant déjà utilisé par une autre officine (invisible ici à cause de la RLS).
-          if (err.code === '23505') {
-            throw new IdempotencyConflictError(`L'identifiant ${op.id} est déjà utilisé`);
-          }
-          throw err;
-        });
-      await client.query(
-        'UPDATE tenant_chain_heads SET last_seq = $2, last_hash = $3 WHERE tenant_id = $1',
-        [tenantId, seq, hash],
-      );
-      return { operation: { ...entry, prevHash, hash }, duplicate: false };
-    });
+        [
+          entry.id,
+          entry.tenantId,
+          entry.seq,
+          entry.type,
+          entry.authorId,
+          entry.deviceId,
+          entry.cashSessionId,
+          entry.localTs,
+          entry.serverTs,
+          entry.amountXof,
+          entry.linkedOperationId,
+          entry.reason,
+          JSON.stringify(entry.payload),
+          prevHash,
+          hash,
+        ],
+      )
+      .catch((err: { code?: string }) => {
+        // Identifiant déjà utilisé par une autre officine (invisible ici à cause de la RLS).
+        if (err.code === '23505') {
+          throw new IdempotencyConflictError(`L'identifiant ${op.id} est déjà utilisé`);
+        }
+        throw err;
+      });
+    await client.query(
+      'UPDATE tenant_chain_heads SET last_seq = $2, last_hash = $3 WHERE tenant_id = $1',
+      [tenantId, seq, hash],
+    );
+    return { operation: { ...entry, prevHash, hash }, duplicate: false };
   }
 
   async list(tenantId: string): Promise<StoredOperation[]> {
