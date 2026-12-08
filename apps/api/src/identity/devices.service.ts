@@ -44,7 +44,6 @@ export class DevicesService {
   ) {}
 
   async list(auth: AuthContext): Promise<DeviceView[]> {
-    await requireOwner(auth, this.accessLog, 'devices.list');
     return this.db.withTenant(auth.tenantId, async (client) => {
       const { rows } = await client.query<DeviceRow>(
         'SELECT id, name, kind, status, created_at FROM devices ORDER BY created_at',

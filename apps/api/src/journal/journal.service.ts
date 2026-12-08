@@ -183,6 +183,23 @@ export class JournalService {
     });
   }
 
+  /** Dernières opérations dont le type commence par l'un des préfixes (ex. « role. »). */
+  async listByTypePrefixes(
+    tenantId: string,
+    prefixes: readonly string[],
+    limit: number,
+  ): Promise<StoredOperation[]> {
+    const patterns = prefixes.map((p) => `${p.replace(/[\\%_]/g, '\\$&')}%`);
+    return this.db.withTenant(tenantId, async (client) => {
+      const { rows } = await client.query<OperationRow>(
+        `SELECT ${COLUMNS} FROM operations WHERE type LIKE ANY($1::text[])
+         ORDER BY seq DESC LIMIT $2`,
+        [patterns, limit],
+      );
+      return rows.map(fromRow);
+    });
+  }
+
   /** Recalcule toute la chaîne de l'officine et signale la première rupture. */
   async verify(tenantId: string): Promise<ChainVerification> {
     const ops = await this.list(tenantId);

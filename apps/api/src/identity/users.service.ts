@@ -5,7 +5,9 @@ import { DatabaseService } from '../database/database.service';
 import { JournalService } from '../journal/journal.service';
 import { AccessLogService } from './access-log.service';
 import type { AuthContext } from './auth.types';
-import { governanceOp, requireOwner, revokeUserSessions } from './governance';
+import type { PermissionScope } from '@pharvo/domain';
+import { ForbiddenError } from '../common/errors';
+import { governanceOp, revokeUserSessions } from './governance';
 import { assertPasswordPolicy, assertPinPolicy, hashSecret } from './secrets';
 
 export type UserStatus = 'active' | 'suspended' | 'disabled';
@@ -76,19 +78,42 @@ export class UsersService {
     private readonly accessLog: AccessLogService,
   ) {}
 
-  async list(auth: AuthContext): Promise<UserView[]> {
-    await requireOwner(auth, this.accessLog, 'users.list');
+  /**
+   * Portée « team » : soi-même et les membres actifs des groupes dont on est responsable ;
+   * « own » : soi-même. Le contrôle de la permission est fait par l'appelant.
+   */
+  async list(auth: AuthContext, scope: PermissionScope = 'all'): Promise<UserView[]> {
     return this.db.withTenant(auth.tenantId, async (client) => {
+      const filter =
+        scope === 'all'
+          ? ''
+          : scope === 'own'
+            ? 'WHERE u.id = $1'
+            : `WHERE u.id = $1 OR EXISTS (
+                SELECT 1 FROM group_memberships lead
+                JOIN group_memberships m ON m.group_id = lead.group_id
+                JOIN groups g ON g.id = lead.group_id AND g.status = 'active'
+                WHERE lead.user_id = $1 AND lead.is_lead AND m.user_id = u.id
+                  AND lead.starts_at <= $2 AND (lead.ends_at IS NULL OR lead.ends_at > $2)
+                  AND m.starts_at <= $2 AND (m.ends_at IS NULL OR m.ends_at > $2))`;
+      const params =
+        scope === 'all'
+          ? []
+          : scope === 'own'
+            ? [auth.userId]
+            : [auth.userId, new Date(Date.now())];
       const { rows } = await client.query<UserRow>(
-        `SELECT id, full_name, login, is_owner, status, pin_hash, mfa_enabled_at, created_at
-         FROM users ORDER BY full_name`,
+        `SELECT u.id, u.full_name, u.login, u.is_owner, u.status, u.pin_hash, u.mfa_enabled_at,
+           u.created_at
+         FROM users u ${filter} ORDER BY u.full_name`,
+        params,
       );
       return rows.map(toView);
     });
   }
 
   async create(auth: AuthContext, input: CreateUserInput): Promise<UserView> {
-    await requireOwner(auth, this.accessLog, 'users.create');
+    if (input.isOwner && !auth.isOwner) await this.denyOwnerOnly(auth, 'users.create_owner');
     return this.createWith(auth, input);
   }
 
@@ -163,7 +188,6 @@ export class UsersService {
     action: keyof typeof TRANSITIONS,
     reason: string,
   ): Promise<UserView> {
-    await requireOwner(auth, this.accessLog, `users.${action}`);
     if (!reason.trim()) throw new ValidationError('Un motif est obligatoire');
     if (userId === auth.userId)
       throw new ValidationError('Impossible de modifier son propre statut');
@@ -171,6 +195,7 @@ export class UsersService {
 
     return this.db.withTenant(auth.tenantId, async (client) => {
       const current = await this.lockUser(client, userId);
+      if (current.is_owner && !auth.isOwner) await this.denyOwnerOnly(auth, `users.${action}`);
       if (!rule.from.includes(current.status)) {
         throw new ConflictError(`Transition impossible depuis le statut « ${current.status} »`);
       }
@@ -204,7 +229,6 @@ export class UsersService {
 
   /** Définit ou réinitialise le PIN d'un employé. */
   async setPin(auth: AuthContext, userId: string, pin: string): Promise<void> {
-    await requireOwner(auth, this.accessLog, 'users.set_pin');
     assertPinPolicy(pin);
     const pinHash = await hashSecret(pin);
     await this.db.withTenant(auth.tenantId, async (client) => {
@@ -217,6 +241,18 @@ export class UsersService {
         governanceOp(auth, 'user.pin_set', { userId }),
       );
     });
+  }
+
+  /** Seul un titulaire agit sur un compte titulaire ; le refus est journalisé à part. */
+  private async denyOwnerOnly(auth: AuthContext, action: string): Promise<never> {
+    await this.accessLog.record(auth.tenantId, {
+      event: 'access.denied',
+      userId: auth.userId,
+      deviceId: auth.deviceId,
+      sessionId: auth.sessionId,
+      detail: { action, reason: 'owner_only' },
+    });
+    throw new ForbiddenError('Action réservée au titulaire de l’officine');
   }
 
   private async lockUser(client: PoolClient, userId: string): Promise<UserRow> {

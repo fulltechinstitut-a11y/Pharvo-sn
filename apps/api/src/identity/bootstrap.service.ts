@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { RolesService } from '../access/roles.service';
 import { randomToken } from '../common/crypto';
 import { DatabaseService } from '../database/database.service';
 import { TenantsService } from '../tenants/tenants.service';
@@ -14,7 +15,7 @@ export interface BootstrapResult {
 
 /**
  * Amorçage d'une officine (opération de plateforme, hors API publique) :
- * officine, compte titulaire et premier poste back-office.
+ * officine, compte titulaire, premier poste back-office et copie des rôles modèles.
  * Les identifiants ne sont affichés qu'une seule fois.
  */
 @Injectable()
@@ -24,6 +25,7 @@ export class BootstrapService {
     private readonly tenants: TenantsService,
     private readonly users: UsersService,
     private readonly devices: DevicesService,
+    private readonly roles: RolesService,
   ) {}
 
   async bootstrap(input: {
@@ -55,6 +57,7 @@ export class BootstrapService {
         'backoffice',
         actor.deviceId,
       );
+      await this.roles.seedTemplatesWith(client, actor);
       return {
         tenantId: tenant.id,
         owner: { id: owner.id, login: owner.login, temporaryPassword },
