@@ -1,0 +1,1389 @@
+PHARVO — Product Requirements
+Document (PRD)
+
+ ​Dec 8, 2026 · ​fatou bintou
+
+Ce PRD traduit le cahier des charges renforcé PHARVO (version de travail, décembre
+2026) en exigences produit exploitables par l'équipe de conception et de développement.
+Toute règle pharmaceutique, fiscale, juridique ou de protection des données reste
+marquée « à valider » tant qu'un référent compétent ne l'a pas confirmée.
+
+Élément               Valeur
+Produit
+Version du PRD        PHARVO — plateforme SaaS de gestion d'officine
+Source                (web application)
+Marché initial
+Lecteurs              v1.0 — cadrage
+
+Statut des exigences  Cahier des charges renforcé PHARVO, 11 pages,
+                      décembre 2026
+
+                      Officines de Saint-Louis (pilote), puis Sénégal
+
+                      Porteur du projet, développeur principal, designer
+                      UX/UI, pharmacien référent, juriste, officines
+                      pilotes
+
+                      Proposée → Validée → Développée → Testée →
+                      Acceptée
+
+1. Vue d'ensemble
+
+PHARVO est une web application SaaS de gestion d'officine dont la valeur centrale est la
+preuve : chaque chiffre affiché s'explique, se vérifie et se rattache à des opérations
+identifiables. Ce n'est pas un simple logiciel de vente et de stock, mais un système de
+pilotage, de contrôle interne et de continuité opérationnelle H24.
+
+Problème
+
+     Les officines fonctionnent souvent en continu, avec plusieurs équipes (matin, soir,
+     nuit) qui se relaient sur une même caisse.
+     Lors des relais, la responsabilité des espèces et des écarts est floue : on ne sait pas
+     qui a encaissé quoi, ni quand un écart est apparu.
+
+                                                                          1 / 33
+     Les soldes de caisse et de stock sont souvent modifiés directement, sans trace, ce qui
+     rend toute investigation impossible.
+     Les paiements se multiplient (espèces, Wave, Orange Money, carte, crédit, tiers
+     payant) sans rapprochement séparé.
+     Les coupures Internet et électriques interrompent les ventes ou provoquent pertes et
+     doublons.
+
+Vision
+
+Donner au titulaire la capacité de comprendre comment chaque montant a été constitué :
+par qui, à quel moment, à partir de quelles ventes et avec quels moyens de paiement.
+
+Promesse produit
+
+   « Chaque chiffre a une origine. Chaque opération a un responsable. Chaque écart
+   peut être investigué. »
+
+Différenciation
+
+Logiciel d'officine classique           PHARVO
+Affiche un montant
+                                        Affiche le montant, sa formule et la liste des
+Soldes modifiables                      opérations qui le composent
+Ouverture / clôture journalière unique  Soldes calculés à partir d'un journal append-only
+
+Comptes partagés par équipe             Caisse H24 à sessions de responsabilité
+Paiements regroupés                     successives
+Hors-ligne fragile
+                                        Comptes individuels, groupes séparés des rôles
+
+                                        Rapprochement séparé par mode de paiement
+
+                                        File de synchronisation sans perte ni doublon,
+                                        statuts visibles
+
+2. Objectifs produit et métriques de succès
+
+Le pilote est réussi si, sur ses quatre dernières semaines, aucun écart de caisse ne reste
+inexpliqué et aucune opération n'est perdue ni dupliquée.
+
+                                                                                           2 / 33
+Objectif           Métrique                      Cible            Moment de mesure
+Fiabilité de la                                  0                4 dernières
+caisse             Écarts de caisse non          0                semaines du pilote
+Intégrité hors-    expliqués                     100 %            Tests de coupure
+ligne                                            100 %            (scénario 8 h)
+Exhaustivité       Opérations perdues ou                          Pendant le pilote
+                   dupliquées                    100 %
+Traçabilité stock                                                 Inventaires du
+                   Tickets contrôlés présents    100 %            pilote
+Traçabilité        dans le système
+individuelle                                     < 1 s sur        En continu
+                   Écarts de stock rattachés à   matériel pilote
+Auditabilité       une opération ou              ≈ 1 h            Recette
+                   régularisation motivée        < 4 h
+Performance                                      Confirmées       Recette
+                   Opérations financières et de
+Prise en main      stock attribuées à un compte                   Formation pilote
+                   individuel
+Restauration                                                      Test de restauration
+                   Indicateurs du tableau de
+Viabilité          bord détaillables jusqu'aux                    Fin du pilote
+commerciale        opérations sources
+
+                   Temps de réponse après scan
+                   / recherche produit
+
+                   Durée de formation pour
+                   réaliser une vente standard
+
+                   Restauration complète d'une
+                   officine
+
+                   Satisfaction et volonté de
+                   payer des titulaires
+
+Non-objectifs
+
+     Diagnostic médical, prescription automatisée ou dossier patient détaillé.
+     Comptabilité réglementaire complète.
+     Toute fonctionnalité clinique non validée.
+
+3. Personas et utilisateurs cibles
+
+Sept profils utilisent PHARVO ; le titulaire est l'acheteur, le caissier est l'utilisateur le plus
+fréquent.
+
+                                                                  3 / 33
+Persona             Contexte             Besoins clés      Frustrations       Interface
+                                                           actuelles          principale
+Titulaire / gérant  Propriétaire ou      Voir et           Écarts             Back-
+                    gérant désigné,      expliquer         inexpliqués,       office
+                    responsable          chaque            aucune preuve,     (desktop)
+                    financier            montant,          dépendance à la
+                                         contrôler les     confiance          Back-
+Pharmacien          Supervision          équipes,                             office +
+responsable /       pharmaceutique,      paramétrer les    Validations        poste
+assistant           validations          règles            orales sans trace
+                    déléguées                                                 Poste +
+                                         Valider les       Relais confus,     vue shift
+Responsable de      Chef d'équipe        opérations        écarts endossés
+shift               matin, soir ou nuit  sensibles,        par défaut         Poste de
+                                         consulter les                        caisse
+Caissier            Encaisse en          rapports          Lenteur,
+                    continu, souvent                       comptes            Poste
+                    sous pression        Suivre l'équipe,  partagés,          (sans
+                                         préparer et       responsabilité     caisse)
+Vendeur /           Conseil et           valider la        floue
+préparateur         préparation au       passation         Stock affiché      Écran
+                    comptoir                               faux               réception
+                                         Vente rapide,
+Réceptionnaire      Réception des        multi-paiement,   Saisie papier,     Back-
+stock               livraisons           passation claire  erreurs de lots    office
+                    grossistes                                                lecture
+Auditeur                                 Recherche         Données            seule
+                    Contrôle interne     produit,          dispersées, non
+                    ou externe           disponibilité du  exportables
+                                         stock et des
+                                         lots
+
+                                         Saisir lots,
+                                         péremptions,
+                                         écarts
+
+                                         Lire rapports et
+                                         journaux sans
+                                         rien modifier
+
+                                                                              4 / 33
+4. Périmètre et priorisation
+
+Le MVP se limite à la fiabilité opérationnelle : mieux vaut une caisse et un stock vérifiables
+qu'une longue liste de modules insuffisamment sécurisés.
+
+Lot             Fonctionnalités                                    Statut
+MVP                                                                Bloquant
+                Administration de l'officine, comptes nominatifs,
+V1 (après       groupes / équipes, rôles et permissions,           Après validation
+pilote)         catalogue, lots, stock, ventes, caisse H24,        terrain
+V2              sessions, passations, clôtures, journal d'audit,   Évolution
+                fournisseurs / réceptions, alertes de
+Hors périmètre  péremption, tableau de bord de contrôle, mode      Exclu
+                hors-ligne caisse
+
+                Dépenses et sorties contrôlées, avoirs, crédits
+                clients si validés, rapprochement avancé des
+                paiements mobiles, exports comptables,
+                rapports détaillés, gestion avancée des rayons
+
+                Application mobile de consultation, multi-
+                officines et consolidation, intégrations
+                grossistes et opérateurs de paiement, analyses
+                avancées, fidélité
+
+                Diagnostic médical, prescription automatisée,
+                dossier patient détaillé, comptabilité
+                réglementaire complète, fonctionnalités
+                cliniques non validées
+
+Priorisation MoSCoW du MVP
+
+     Must : journal append-only, comptes individuels, caisse H24 à sessions, passation
+     formalisée, vente multi-paiement, annulation par contre-opération, lots et FEFO,
+     blocage des lots périmés, réception fournisseur, drill-down des indicateurs, hors-ligne
+     sans perte ni doublon, isolation des officines, MFA gérant.
+     Should : groupes personnalisés avec remplacements datés, double validation au-delà
+     d'un seuil, inventaire avec gel de zone, exports PDF / Excel / CSV.
+     Could : couleurs et descriptions de groupes, horaires indicatifs, comparatif entre
+     équipes.
+     Won't (MVP) : tout le lot V1 et V2.
+
+                                                                                     5 / 33
+5. Principes de conception et concepts fondamentaux
+
+Huit principes sont non négociables ; toute fonctionnalité qui en viole un est refusée en
+revue.
+
+  1. Une seule source de vérité : le journal des opérations validées.
+  2. Aucune suppression ni modification silencieuse d'une opération validée.
+  3. Correction par contre-opération liée à l'opération d'origine, avec motif, auteur, date et
+
+     validation selon les droits.
+  4. Comptes individuels : aucun compte partagé pour les équipes ou les caissiers.
+  5. Les groupes organisent, les rôles autorisent, les comptes signent : un groupe ne
+
+     remplace jamais l'identité de l'auteur.
+  6. Caisse disponible H24 : les sessions de responsabilité changent sans interrompre le
+
+     service.
+  7. Hors-ligne sans perte ni doublon : toute incertitude de synchronisation est visible.
+  8. Chaque indicateur financier est explicable par une liste d'opérations consultables.
+
+Trois notions à ne jamais confondre
+
+Notion         Définition                 Cycle de vie            Exemple
+Poste /                                   Permanent ; états       Caisse 1 —
+tiroir-caisse  Point d'encaissement       disponible, ouvert, en  comptoir principal
+               physique ou logique,       maintenance, bloqué
+Session de     identifiant unique         Ouverte → en passation  Session d'Awa,
+caisse                                    → clôturée              Caisse 1, 07 h 02 –
+               Période de responsabilité                          15 h 04
+Session        financière, avec fonds     Connexion →
+utilisateur    initial, mouvements,       verrouillage →          Awa connectée sur
+               clôture ou passation       déconnexion             le PC-Caisse-1
+
+               Période pendant laquelle
+               une personne est
+               authentifiée sur un
+               appareil
+
+Trois axes séparés : groupe, rôle, utilisateur
+
+Axe              Rôle dans le système           Ne fait jamais
+
+Groupe (équipe,  Organise le planning et les    Donner des droits ; signer une
+shift)           affectations                   opération
+
+                                                                                6 / 33
+Axe          Rôle dans le système              Ne fait jamais
+Rôle                                           Identifier l'auteur d'une opération
+             Porte les permissions par module
+Utilisateur  et par action                     Être partagé ou réattribué à un
+                                               autre employé
+             Authentifie et signe chaque
+             action
+
+6. Epic A — Administration de l'officine, équipes et groupes
+
+Le gérant dispose d'un espace administrateur sécurisé (MFA) qui centralise utilisateurs,
+groupes, rôles, postes de caisse, règles de contrôle et rapports, sans jamais pouvoir
+altérer rétroactivement les écritures sources.
+
+User stories
+
+ID En tant Je veux                             Afin de                        Priorité
+          que
+
+A- Gérant Créer, modifier, désactiver et       Gérer les arrivées et          Must
+
+01           réactiver un compte utilisateur départs
+
+A- Gérant Suspendre immédiatement un           Sécuriser un départ ou un Must
+
+02           accès et révoquer ses sessions incident
+
+A- Gérant Créer des groupes (Matin, Soir, Refléter l'organisation             Must
+
+03           Nuit, Week-end, Remplaçants,      réelle
+
+             Inventaire, personnalisés) sans
+
+             plafond métier
+
+A- Gérant    Ajouter ou retirer des membres    Historiser qui travaillait où  Must
+04           avec dates de début et de fin     et quand
+             d'affectation
+
+A- Gérant Affecter un collaborateur à          Gérer la polyvalence           Should
+
+05           plusieurs groupes ou périodes
+
+A- Gérant Désigner un responsable de           Déléguer le suivi sans         Must
+
+06           groupe sans lui donner de droits risque
+
+             admin
+
+A- Gérant Affecter une fonction                Distinguer fonction et         Should
+
+07           opérationnelle configurable       permissions
+
+             (caissier, vendeur, préparateur,
+
+             réceptionnaire, pharmacien…)
+
+                                                                                    7 / 33
+ID En tant     Je veux                             Afin de                     Priorité
+          que
+               Enregistrer un remplacement         Tracer les absences         Should
+A- Gérant      temporaire daté, avec auteur et                                 Must
+08             validateur                          Configurer les shifts sans  Must
+                                                   code en dur                 Must
+A- Gérant      Définir horaires indicatifs, jours  Contrôler les points        Must
+09             de présence et heures de relais     d'encaissement
+A- Gérant                                          Adapter le contrôle
+10             Déclarer et gérer les postes de     interne
+A-11 Gérant    caisse et leurs états
+                                                   Surveiller la sécurité
+A-12 Gérant    Configurer seuils d'alerte, motifs
+               obligatoires, validations à deux
+               niveaux, règles de clôture
+
+               Consulter connexions,
+               tentatives échouées, appareils,
+               sessions ouvertes, opérations
+               sensibles
+
+Règles métier
+
+     La désactivation d'un employé ne supprime jamais ses ventes, validations, passations
+     ou opérations historiques.
+     L'historique d'un ancien compte n'est jamais réattribué à un autre employé.
+     Un groupe n'a jamais d'identifiant de connexion ; chaque membre se connecte avec
+     son compte ou PIN individuel.
+     Un responsable de groupe ne peut pas s'octroyer de droits.
+     Les anciens groupes, membres, fonctions et périodes sont conservés pour expliquer
+     les opérations passées.
+     Le nombre de membres n'est limité que par les limites techniques documentées et
+     l'abonnement.
+
+Critères d'acceptation
+
+     Un gérant crée 5 groupes personnalisés et y ajoute 30 membres sans compte partagé.
+     Un compte désactivé ne peut plus se connecter dans les 60 secondes ; ses opérations
+     restent consultables sous son nom.
+     Une vente réalisée par un membre de l'équipe Matin porte son identité individuelle,
+     pas celle du groupe.
+
+                                                                               8 / 33
+Tout changement d'affectation, de rôle ou de statut de compte apparaît dans le
+journal d'audit avec auteur et horodatage.
+
+7. Epic B — Rôles et permissions granulaires
+
+Les permissions sont définies par module et par action (consulter, créer, valider, annuler,
+exporter, paramétrer), contrôlées côté serveur, et peuvent être limitées par poste,
+période, montant, groupe ou type d'opération.
+
+User stories
+
+ID    En tant    Je veux                              Afin de                   Priorité
+B-01  que                                                                       Must
+                 Partir de rôles modèles et les       Démarrer vite             Must
+      Gérant     modifier                                                       Should
+                                                      Coller à mon
+B- Gérant        Créer des rôles personnalisés        organisation
+02                                                    Réduire le risque
+                 Limiter une permission par
+B- Gérant        montant, poste, période ou
+03               groupe
+
+B- Gérant        Exiger une double validation au-     Contrôler les opérations  Must
+04               delà d'un seuil                      à fort enjeu              Must
+                 Ne voir que les actions
+B- Employé       autorisées par mes permissions       Éviter les erreurs
+05               effectives
+
+B- Auditeur      Consulter l'historique des           Vérifier la gouvernance Must
+06               changements de rôles et
+                 permissions
+
+Matrice des permissions par défaut (modèles modifiables)
+
+Légende : C = consulter, Cr = créer, V = valider, A = annuler / demander, E = exporter, P =
+paramétrer, — = aucun accès, (d) = sur délégation explicite.
+
+Module           Titulaire Pharmacien Resp. Caissier  Vendeur / Réceptionnaire Auditeur
+                                                      préparateur
+Utilisateurs et  / gérant resp.  de shift
+groupes
+                 C Cr V P C (d)  C (son —             —  —                      C
+                                 équipe)
+
+                                                                                      9 / 33
+Module          Titulaire Pharmacien Resp. Caissier  Vendeur / Réceptionnaire Auditeur
+                                                     préparateur
+                / gérant resp.  de shift
+
+Rôles et        C Cr P — (d)    —         —          —      —     C
+
+permissions
+
+Vente           C Cr  C Cr      C Cr      C Cr       C (d)  —     C
+
+Session de      C V P C V (d)   C V (d) Cr (la       —      —     C
+
+caisse                                    sienne)
+
+Passation       C V   C V (d)   Cr V      Cr         —      —     C
+
+                                (d)
+
+Annulation /    C V   V (d)     V (d) A              —      —     C
+
+remboursement                             (demande)
+
+Remise,         C V P V (d)     V (d) A              —      —     C
+
+changement de                             (demande)
+
+prix
+
+Stock et        C V   C V (d)   C         C          C      C Cr  C
+
+régularisation
+
+Réception       C V   C V (d)   —         —          —      C Cr  C
+
+fournisseur
+
+Tableau de bord C E   C E (d)   C (son —             —      —     C E
+
+et rapports                     shift)
+
+Journal d'audit C E   C (d)     —         —          —      —     C E
+
+Paramètres      C P   —         —         —          —      —     C
+
+officine
+
+Règles
+
+     Masquer un bouton n'est pas une protection : chaque permission est vérifiée par l'API
+     et la base de données.
+     Toute action sensible du titulaire est journalisée ; la MFA est obligatoire pour lui.
+     Aucun rôle, y compris l'administrateur technique, ne peut réécrire l'historique métier.
+     Les changements de rôles et de permissions sont historisés avec auteur, date, état
+     avant / après.
+
+Critères d'acceptation
+
+     Un caissier qui appelle directement l'API d'annulation sans permission reçoit un refus
+     et la tentative est journalisée.
+     Une remise au-dessus du seuil configuré reste « en attente » tant qu'un second
+     validateur habilité ne l'a pas approuvée.
+
+                                                                       10 / 33
+     La matrice complète des permissions est livrée, validée par le porteur du projet et le
+     pharmacien référent.
+
+8. Epic C — Caisse H24, sessions et passation
+
+La caisse ne s'arrête jamais : la fin d'un shift, un changement de caissier ou une clôture de
+session ne bloque pas la vente. Ce qui change, c'est la session de responsabilité, attribuée
+nominativement et clôturée par une passation formalisée.
+
+Flux de passation · 2 caissiers, 1 décision
+
+Qu'il y ait concordance ou non, une nouvelle session démarre sans interrompre la vente ;
+seul l'écart, lui, reste rattaché à la session sortante.
+
+User stories
+
+ID En tant     Je veux                          Afin de                   Priorité
+          que
+               Ouvrir ma session sur un poste   Commencer ma période      Must
+C- Caissier    en déclarant le fonds initial    de responsabilité         Must
+01                                              Remettre la caisse        Must
+               Demander le relais, compter      proprement
+C- Caissier    par mode de paiement et
+02 sortant     déclarer un écart                Ne pas endosser un écart
+                                                antérieur
+C- Caissier    Vérifier le fonds repris et
+03 entrant     confirmer, avec ou sans réserve
+
+                                                                                11 / 33
+ID En tant     Je veux                          Afin de                   Priorité
+          que
+               Configurer les périodes de       Adapter H24, minuit ou    Must
+C- Gérant      shift et heures de relais        autre                     Must
+04                                              Suivre la journée civile  Should
+               Obtenir une clôture journalière                            Must
+C- Gérant      sans fermer la caisse H24        Servir aux heures de
+05                                              pointe
+               Autoriser plusieurs postes et    Protéger ma session
+C- Gérant      sessions simultanées
+06
+               Voir mon poste se verrouiller
+C- Caissier    automatiquement et me
+07             réauthentifier pour une action
+               sensible
+
+Contenu minimal d'une passation
+
+Date et heure · caisse concernée · identité du sortant · identité de l'entrant · fonds
+théorique · espèces comptées (par coupure si activé) · paiements électroniques à
+rapprocher · entrées et sorties autorisées · écart constaté · commentaire · pièces
+justificatives · confirmations des deux personnes.
+
+Règles métier
+
+     Une session de caisse appartient à une seule personne responsable et à un seul poste.
+     La session suivante démarre après la passation, sans réinitialiser les soldes ni
+     interrompre le poste.
+     Un écart constaté à la passation reste attaché à la session sortante.
+     L'entrant peut confirmer « avec réserve » ; l'écart est alors ouvert en anomalie et traité
+     par une personne habilitée (à définir, voir section 20).
+     Les horaires de shift ne sont jamais codés en dur.
+     La clôture journalière est un rapport sur une période configurable, pas une fermeture
+     de caisse.
+
+Critères d'acceptation
+
+     Une caisse reste en service pendant au moins 3 changements de shift sans remise à
+     zéro des soldes ni interruption des ventes.
+     Chaque passation identifie les deux collaborateurs et distingue le fonds théorique du
+     montant remis.
+
+                                                                          12 / 33
+    Un écart de passation reste attaché à la session sortante ; l'entrant peut reprendre
+    avec réserve.
+    Le rapport de passation est imprimable et exportable.
+
+9. Epic D — Vente, encaissement et moteur de calcul
+
+Le solde de caisse n'est jamais une valeur éditable : il est calculé à partir des mouvements
+validés, et le système distingue chiffre d'affaires, encaissements, espèces physiques,
+paiements électroniques, créances et mouvements de fonds.
+
+Parcours de vente
+
+  1. Identification du caissier (session ouverte, PIN si verrouillé).
+  2. Scan du code-barres ou recherche produit.
+  3. Sélection du lot (FEFO proposé par défaut, lots périmés bloqués).
+  4. Saisie de la quantité.
+  5. Paiement par un ou plusieurs moyens (espèces, Wave, Orange Money, carte, crédit,
+
+     tiers payant selon validation).
+  6. Validation de la vente.
+  7. Édition du ticket et création du mouvement de stock.
+
+User stories
+
+ID  En tant  Je veux                      Afin de               Priorité
+
+    que
+
+D- Caissier Encaisser une vente en moins Servir vite            Must
+
+01           de 30 secondes pour un
+
+             panier standard
+
+D- Caissier Répartir un paiement sur      Accepter les usages réels Must
+
+02           plusieurs moyens
+
+D- Gérant    Voir pour chaque moyen       Rapprocher séparément Must
+03           électronique le déclaré, le
+             confirmé, l'en attente et
+             l'écart
+
+D- Gérant    Voir le fonds théorique      Anticiper les écarts  Must
+04           espèces calculé en temps
+             réel par caisse
+
+                                                                                          13 / 33
+ID En tant     Je veux                        Afin de                 Priorité
+          que
+               Voir une vente à crédit ou en  Ne pas confondre vente  Must (si
+D- Gérant      tiers payant suivie selon son  et encaissement         validé)
+05             propre statut
+
+Formules de référence
+
+Fonds théorique espèces :
+
+  \text{Fonds théorique} = \text{Fonds initial} + \text{Encaissements esp.} +
+  \text{Entrées autorisées} - \text{Remboursements esp.} - \text{Sorties
+  autorisées} - \text{Dépôts/retraits}
+
+Écart espèces :
+
+  \text{Écart espèces} = \text{Montant compté} - \text{Fonds théorique}
+
+Pour chaque moyen électronique : écart = montant confirmé par le prestataire ou relevé −
+montant déclaré ; le montant en attente est affiché à part.
+
+Règles métier
+
+     Une vente n'est jamais assimilée automatiquement à un encaissement.
+     Une vente multi-paiement conserve le détail de chaque fraction et son moyen de
+     règlement.
+     Frais, remises, avoirs, remboursements et annulations sont des opérations distinctes
+     et traçables.
+     Tout écran de chiffre d'affaires affiche la période, le fuseau horaire, le statut de
+     synchronisation et l'heure de dernière actualisation.
+     Un montant ne change jamais sans événement explicatif ; un rapport recalculé après
+     synchronisation montre les opérations nouvelles ou corrigées et conserve sa version
+     précédente.
+     TVA, prix réglementés et produits soumis à ordonnance : règles « à valider » par le
+     pharmacien référent et le juriste.
+
+Critères d'acceptation
+
+     Un chiffre d'affaires est recalculable à partir des ventes, retours et annulations qui le
+     composent.
+     Les espèces et les paiements électroniques sont rapprochés séparément.
+
+                                                                                14 / 33
+Une vente à crédit n'est comptée ni comme espèces ni comme paiement mobile.
+Le temps de réponse après scan est inférieur à 1 seconde sur le matériel pilote.
+
+10. Epic E — Annulations, remboursements et opérations
+sensibles
+
+Une vente validée n'est jamais supprimée : elle est compensée par une contre-opération
+liée au ticket initial, motivée, attribuée et validée selon les droits.
+
+Parcours d'annulation
+
+  1. Recherche du ticket (numéro, montant, date, produit).
+  2. Demande motivée : motif choisi dans une liste paramétrable + commentaire si
+
+     nécessaire.
+  3. Validation par une personne habilitée si la règle l'exige (seuil, type, rôle).
+  4. Création de la contre-opération liée.
+  5. Mise à jour des soldes dérivés (caisse, stock, CA).
+
+Opérations sensibles couvertes
+
+Opération                  Permission  Motif        Double validation
+                           dédiée      obligatoire  possible
+Annulation de vente        Oui         Oui          Oui, au-delà du seuil
+Retour / remboursement     Oui         Oui          Oui, au-delà du seuil
+Remise exceptionnelle      Oui         Oui          Oui
+Changement de prix         Oui         Oui          Oui
+Sortie / entrée de caisse  Oui         Oui          Oui
+Correction de moyen de     Oui         Oui          Oui
+paiement
+Régularisation de stock    Oui         Oui          Oui
+
+Règles métier
+
+     Le remboursement est relié à la vente d'origine, au moyen de paiement initial et au
+     bénéficiaire selon les règles de l'officine.
+     Une opération en attente de validation n'est jamais comptabilisée comme définitive.
+
+                                                                                  15 / 33
+     Le journal conserve l'état avant / après, l'auteur, le validateur, l'heure, le terminal, le
+     motif et les références.
+     Un demandeur ne peut pas valider sa propre demande.
+     Les interventions de maintenance technique sont encadrées, journalisées et auditées
+     ; aucune fonction applicative ne permet de réécrire l'historique.
+
+Critères d'acceptation
+
+     Une vente annulée reste consultable avec son auteur, son motif, son validateur et sa
+     contre-opération.
+     Une demande d'annulation en attente n'apparaît pas dans les totaux définitifs.
+     Un caissier ne peut pas approuver sa propre demande d'annulation.
+
+11. Epic F — Stocks, lots, fournisseurs et inventaire
+
+Le stock affiché est dérivé des mouvements typés ; toute correction passe par une
+régularisation tracée, jamais par la saisie directe d'un nouveau solde.
+
+User stories
+
+ID En tant que  Je veux                           Afin de              Priorité
+                                                                       Must
+F-01 Gérant     Gérer un catalogue :              Vendre des produits
+                dénomination, présentation,       fiables
+                code-barres, famille, prix,
+                paramètres réglementaires
+
+F- Réceptionnaire Saisir une réception : bon,     Tracer chaque        Must
+                                                  entrée
+02              quantités attendues / reçues,
+
+                lots, péremptions, produits
+
+                abîmés, documents
+
+F- Caissier     Se voir proposer le lot qui       Éviter les pertes    Must
+03              périme en premier (FEFO)
+
+F- Caissier     Être bloqué sur un lot périmé     Protéger le patient Must
+04
+
+F- Gérant       Recevoir des alertes de rupture,  Anticiper les        Must
+05              surstock et péremption proche     commandes
+
+                                                                                   16 / 33
+ID En tant que     Je veux                           Afin de               Priorité
+F- Gérant                                            Fiabiliser le stock   Should
+06                 Lancer un inventaire avec gel de
+                   zone, comparaison théorique /     Investiguer un écart  Must
+F- Gérant          réel et validation motivée des    Suivre les relations  Must
+07                 écarts                            grossistes
+F- Gérant
+08                 Consulter l'historique complet
+                   d'un produit
+
+                   Gérer les fournisseurs et les
+                   retours fournisseurs
+
+Mouvements de stock typés
+
+Type            Sens  Déclencheur                    Validation
+Réception       +                                    Réceptionnaire + habilité
+                      Réception fournisseur
+Vente           −     validée                        Automatique
+Retour client   +     Vente validée                  Selon droits
+
+Retour          −     Annulation / retour lié au     Habilité
+fournisseur           ticket
+Casse                                                Habilité
+Péremption            Bon de retour                  Habilité
+Inventaire                                           Gérant / pharmacien
+Transfert       −     Déclaration motivée            Habilité
+
+Régularisation  −     Retrait de lot périmé          Habilité, double validation
+                                                     possible
+                ±     Écart validé
+
+                ±     Entre zones ou officines
+
+                      (V2)
+
+                ±     Correction motivée
+
+Règles métier
+
+     Chaque lot porte numéro, date de péremption, quantité, fournisseur, prix d'achat et
+     document de réception.
+     La règle FEFO s'applique lorsque c'est pertinent ; le blocage des lots périmés suit les
+     règles validées par le pharmacien référent.
+
+                                                                                  17 / 33
+     La dette fournisseur issue d'une réception suit les règles comptables à valider.
+     Paramètres pharmaceutiques (produits réglementés, listes, ordonnances) : « à valider
+     ».
+
+Critères d'acceptation
+
+     Un lot périmé est bloqué à la vente, selon les règles validées.
+     Aucun écran ne permet de saisir directement un nouveau solde de stock.
+     Chaque écart d'inventaire est rattaché à une régularisation motivée et à son auteur.
+
+12. Epic G — Tableau de bord, rapports et investigation
+
+Chaque indicateur du tableau de bord affiche sa formule, sa période, sa source et son
+heure d'actualisation, et s'ouvre en trois clics : du total vers la liste des opérations, puis
+vers le détail d'une opération.
+
+                                                                                                                                                                                                                                                    18 / 33
+Indicateurs du tableau de bord gérant (MVP)
+
+Indicateur                   Formule / source                     Drill-down vers
+Chiffre d'affaires net                                            Tickets inclus, retours,
+                             Ventes validées − retours −          annulations
+Encaissements par mode de    annulations − remises                Paiements par ticket
+paiement
+Solde théorique par caisse   Somme des fractions de               Mouvements de la
+                             paiement confirmées, par moyen       session
+Écarts de caisse                                                  Passations et clôtures
+                             Formule du fonds théorique           concernées
+Ventes / annulations /       (section 9)                          Liste des opérations
+remboursements
+Ruptures                     Compté − théorique, par session
+                             et passation
+Péremptions proches
+                             Comptage et montants par type
+Anomalies ouvertes
+                             Produits sous seuil ou à zéro        Fiche produit et
+Activité par équipe / shift                                       mouvements
+                             Lots dont la date est sous le seuil  Lots concernés
+                             configuré
+                             Écarts non résolus, conflits de      Fiche anomalie
+                             sync, validations en attente
+                             Opérations rattachées aux            Sessions et auteurs
+                             sessions du shift
+
+Capacités d'investigation
+
+     Filtres : date, heure, poste, caissier, équipe, produit, mode de paiement, statut de
+     synchronisation.
+     Recherche d'une opération par numéro de ticket, montant, utilisateur, produit, date ou
+     identifiant.
+     Vue comparative entre équipes et shifts, sans attribuer automatiquement un écart
+     contesté.
+     Historique des changements de prix, annulations, remises, remboursements et
+     régularisations.
+     Rapports de passation et de clôture imprimables.
+     Export PDF / Excel / CSV portant la date d'extraction, la période, l'auteur de l'export et
+     les filtres appliqués.
+
+                                                                                       19 / 33
+Règles d'affichage
+
+     Les montants en attente de synchronisation, les opérations non confirmées et les
+     écarts non résolus sont signalés visiblement.
+     Ils sont exclus des totaux définitifs lorsque leur statut l'exige.
+     Un chiffre n'est jamais présenté comme définitif s'il dépend d'opérations locales non
+     synchronisées ou de paiements non confirmés.
+
+Critères d'acceptation
+
+     Depuis n'importe quel indicateur, l'utilisateur atteint le détail d'une opération (auteur,
+     terminal, heure, historique).
+     Chaque export contient ses métadonnées d'extraction.
+     Un montant dépendant d'opérations non synchronisées porte un badge de statut.
+
+13. Epic H — Mode hors connexion et synchronisation
+
+Le poste de caisse continue les opérations essentielles pendant une coupure Internet,
+avec une cible de recette de 8 heures sans perte ni doublon, à confirmer avec les officines
+pilotes.
+
+États d'une opération dans la file de synchronisation
+
+Tant qu'une opération n'est pas confirmée, elle reste visible avec son statut et hors des
+totaux définitifs ; rejets et conflits passent toujours par une décision humaine tracée.
+
+                                                                                                                                                                                                                                                    20 / 33
+Fonctions disponibles hors-ligne (à tester sur le matériel pilote)
+
+     Authentification locale sécurisée (PIN individuel).
+     Consultation du catalogue et du stock local.
+     Vente, encaissement, édition du ticket.
+     Journal local des opérations.
+     Passation, si les données nécessaires sont disponibles localement.
+
+Règles métier
+
+     Chaque opération reçoit un identifiant unique généré localement (UUID), une date /
+     heure locale, un terminal et un utilisateur.
+     La file de synchronisation conserve les opérations jusqu'à confirmation serveur ; un
+     renvoi ne crée jamais de doublon (idempotence par identifiant).
+     Statuts visibles par opération : local en attente, envoyé, confirmé, rejeté, conflit à
+     résoudre.
+     Un conflit (ex. dernier article vendu sur deux postes) est signalé et traité par une
+     règle métier ; aucune résolution silencieuse.
+     Après reconnexion, les événements locaux et serveur sont rapprochés, puis les
+     soldes actualisés.
+     Un poste hors ligne affiche clairement qu'il ne dispose pas forcément des données les
+     plus récentes des autres postes.
+     Continuité électrique : onduleur, procédure de panne, sauvegarde locale contrôlée,
+     tests de reprise.
+
+Décision technique à prendre
+
+PWA ou application installée (ex. coquille desktop) : le choix final est arbitré par un
+prototype sur le matériel réel, car une PWA seule ne garantit pas toujours la robustesse
+d'un poste de caisse (stockage, impression, tiroir, mises à jour).
+
+Critères d'acceptation
+
+     Une coupure réseau de 8 heures ne provoque ni perte ni duplication lors de la
+     synchronisation.
+     Un renvoi multiple d'une même opération produit une seule écriture serveur.
+     Une vente concurrente du dernier article sur deux postes génère un conflit visible,
+     jamais une résolution silencieuse.
+     Une panne électrique en cours de vente n'entraîne pas de perte d'opération validée.
+
+                                                                                                                                                                                                                                                    21 / 33
+14. Sécurité, confidentialité et conformité
+
+La sécurité repose sur des comptes nominatifs, un contrôle d'accès appliqué côté serveur
+et base de données, et une isolation stricte des officines testée automatiquement.
+
+Domaine               Exigence                                              Priorité
+Authentification                                                            Must
+                      Comptes nominatifs, mots de passe robustes, PIN
+Autorisation          individuel pour les opérations rapides, MFA           Must
+Multi-tenant          obligatoire pour le titulaire / gérant                Must
+Chiffrement                                                                 Must
+Journalisation        Contrôle côté API et base (ex. row-level security) ;  Must
+Intégrité du journal  l'interface n'est jamais la protection                Must
+Sessions                                                                    Must
+Appareils             Isolation stricte des données entre officines, tests  Should
+Sauvegardes           automatiques d'accès croisé en CI                     Must
+Données personnelles                                                        Must
+                      TLS pour les communications, chiffrement des
+                      sauvegardes, gestion sécurisée des secrets
+
+                      Connexions, appareils, tentatives échouées,
+                      changements de droits, opérations sensibles
+
+                      Journal append-only avec preuve d'intégrité
+                      (chaînage de hachages) et tests d'altération
+
+                      Verrouillage automatique, révocation des sessions,
+                      procédure de départ d'un employé
+
+                      Enregistrement et contrôle des postes autorisés
+
+                      Sauvegardes chiffrées, externalisées,
+                      restaurations testées régulièrement
+
+                      Minimisation, accès limité, politique de
+                      conservation, export, suppression légale, gestion
+                      des incidents
+
+Conformité à valider avant la mise en production
+
+     Loi sénégalaise n° 2008-12 sur la protection des données personnelles et formalités
+     auprès de la CDP : à confirmer par un juriste.
+     Localisation de l'hébergement et durées de conservation des tickets, journaux et
+     données personnelles : à confirmer.
+     Règles relatives aux produits réglementés et aux règles professionnelles : à valider
+     par le pharmacien référent et les autorités concernées.
+
+                                                                                      22 / 33
+     TVA, prix, ventes à crédit et tiers payant : à valider.
+
+Aucune hypothèse réglementaire n'est codée comme règle logicielle sans validation
+documentée.
+
+15. Exigences non fonctionnelles
+
+H24 est une exigence de continuité métier, pas une promesse d'absence absolue de
+panne : le contrat de service fixera disponibilité cible, maintenance planifiée, support,
+délais de prise en charge, RPO et RTO.
+
+Exigence           Cible de recette
+Disponibilité
+Temps de réponse   Caisse utilisable H24 selon les plages configurées ;
+Intégrité          procédure de continuité documentée
+Traçabilité
+Auditabilité       < 1 s après scan ou recherche produit, sur le
+Restauration       matériel pilote, hors latence externe
+Sauvegarde
+Formation          Zéro perte et zéro doublon lors des scénarios de
+Évolutivité        coupure et de reprise
+
+Compatibilité      100 % des opérations financières et de stock
+                   validées attribuées à un compte individuel
+Langue et formats
+                   Tout chiffre du tableau de bord détaillable
+                   jusqu'aux opérations sources
+
+                   Restauration complète d'une officine en < 4 h
+                   (cible à tester)
+
+                   Automatisée, test de restauration périodique ; RPO
+                   / RTO contractualisés
+
+                   Vente standard réalisable après ≈ 1 h de formation
+                   ciblée
+
+                   Architecture multi-officines isolée ; membres non
+                   plafonnés fonctionnellement, limites techniques
+                   documentées
+
+                   Navigateurs Chromium récents sur PC de comptoir
+                   ; imprimante ticket, scanner code-barres et tiroir à
+                   confirmer
+
+                   Interface en français, montants en FCFA (XOF),
+                   fuseau Africa/Dakar affiché sur les rapports
+
+                                                                                           23 / 33
+Exigence              Cible de recette
+Accessibilité
+                      Contrastes et tailles adaptés à un usage prolongé
+                      au comptoir, navigation clavier sur le poste de
+                      caisse
+
+16. Architecture et modèle de données recommandés
+
+L'architecture recommandée est un SaaS multi-tenant construit autour d'un journal
+d'opérations append-only, dont les soldes de caisse, de stock et de créances sont des
+projections recalculables. Les choix de stack restent à confirmer par le développeur
+principal.
+
+Composants
+
+Composant             Rôle                               Orientation proposée
+Poste de caisse       Vente, encaissement, passation,
+                      hors-ligne                         Web app (PWA ou coquille
+Back-office gérant                                       desktop selon prototype), base
+API métier            Administration, tableau de bord,   locale IndexedDB / SQLite, file
+                      rapports, audit                    de sync
+Journal d'opérations  Validation des commandes,
+                      permissions, écriture au journal   Web app responsive desktop
+Projections
+                      Source unique de vérité            API REST ou GraphQL,
+Service de                                               transactions ACID, idempotence
+synchronisation       Soldes caisse, stock par lot, CA,  par UUID
+Rapports et exports   créances
+                                                         Table append-only, chaînage de
+                      Réception des files locales,       hachages, aucun UPDATE /
+                      détection des conflits             DELETE métier
+                      PDF / Excel / CSV horodatés
+                                                         Vues matérialisées ou tables
+                                                         dérivées, recalculables à tout
+                                                         moment
+
+                                                         Endpoint idempotent, statut par
+                                                         opération
+
+                                                         Génération asynchrone,
+                                                         historique des versions
+
+                                                                                       24 / 33
+Composant            Rôle                                   Orientation proposée
+Sécurité             Authentification, MFA, journal
+                     des accès                              Base relationnelle avec isolation
+Exploitation                                                par officine (ex. PostgreSQL +
+                     Sauvegarde, supervision, alertes       RLS)
+
+                                                            Sauvegardes chiffrées
+                                                            externalisées, environnements
+                                                            test et production séparés
+
+Entités principales
+
+Entité               Attributs clés                         Relations
+Officine                                                    Racine de l'isolation
+Utilisateur          id, nom, paramètres, fuseau            Appartient à une officine ; a des
+Groupe                                                      rôles et des affectations
+Affectation          id, nom, statut, PIN haché, MFA        Contient des affectations datées
+Rôle / Permission                                           Historisée
+Poste de caisse      id, nom, type, couleur, statut
+Session de caisse    utilisateur, groupe, fonction,         Attribué à des utilisateurs
+                     début, fin, auteur
+Passation                                                   Porte des sessions de caisse
+                     module, action, limites (montant,      Contient des opérations ;
+Opération            poste, période)                        terminée par une passation ou
+                                                            clôture
+Vente / Ligne /      id, libellé, état, appareil            Lie deux sessions
+Paiement             poste, responsable, fonds initial,
+                     ouverture, clôture, statut             Entrée du journal
+
+                     session sortante, session              Dérivées d'opérations
+                     entrante, sortant, entrant,
+                     théorique, compté, écart, réserve,
+                     pièces
+
+                     uuid, type, montant, auteur,
+                     validateur, terminal, horodatage
+                     local et serveur, statut de sync,
+                     opération liée, motif, hash
+                     ticket, produit, lot, quantité, prix,
+                     fractions de paiement par moyen
+
+                                                            25 / 33
+Entité         Attributs clés                        Relations
+Produit / Lot                                        Mouvements de stock
+               code-barres, famille, prix ; n° lot,
+Fournisseur /  péremption, fournisseur, prix         Génère des mouvements
+Réception      d'achat
+Anomalie                                             Liée à une passation, un conflit ou
+               bon, quantités attendues et           un écart
+               reçues, écarts, documents
+
+               type, source, statut, responsable
+               du traitement
+
+17. Écrans et parcours UX clés
+
+Deux interfaces distinctes : un poste de caisse optimisé clavier et scanner, pensé pour la
+vitesse, et un back-office gérant pensé pour le contrôle et l'investigation.
+
+Inventaire des écrans MVP
+
+Interface      Écran                       Contenu essentiel
+Poste          Connexion / déverrouillage  Choix de l'utilisateur, PIN, poste et session en
+                                           cours
+Poste          Ouverture de session        Fonds initial, comptage par coupure optionnel
+Poste          Vente                       Scan / recherche, panier, lot FEFO, total,
+                                           bandeau statut réseau et sync
+Poste          Paiement                    Fractions par moyen, rendu monnaie,
+                                           référence de transaction mobile
+Poste          Demande d'annulation /      Recherche ticket, motif, attente de validation
+               retour
+Poste          Passation                   Comptage, rapprochement par moyen, écart,
+                                           confirmation entrant, réserve
+Poste          File de synchronisation     Opérations par statut, conflits à signaler
+Back-          Tableau de bord             9 indicateurs, badges de statut, drill-down
+office
+Back-          Investigation               Formule → liste d'opérations → détail et
+office                                     historique
+
+                                                                                     26 / 33
+Interface  Écran                   Contenu essentiel
+           Utilisateurs
+Back-      Groupes et planning     Comptes, statut, rôles, appareils, sessions
+office     Rôles et permissions    actives
+
+Back-                              Groupes, membres, affectations datées,
+office                             remplacements, horaires
+
+Back-                              Matrice éditable, limites, double validation
+office
+           Caisses et sessions     État des postes, sessions ouvertes,
+Back-      Validations en attente  passations, clôtures
+office
+                                   File des demandes sensibles à approuver
+Back-
+office     Catalogue, lots, stock  Fiches produit, lots, alertes, historique
+
+Back-      Réceptions et fournisseurs Bons, réceptions, écarts, retours
+office
+           Inventaire              Campagne, comptage, écarts, validation
+Back-
+office     Journal d'audit         Recherche, filtres, export
+
+Back-      Paramètres              Shifts, seuils, motifs, règles de clôture, moyens
+office                             de paiement
+
+Back-
+office
+
+Back-
+office
+
+Principes UX
+
+     Vente standard réalisable sans souris, avec raccourcis clavier.
+     Statut réseau et synchronisation toujours visible sur le poste.
+     Identité de l'utilisateur connecté et de la session de caisse toujours affichée.
+     Un montant non définitif porte un badge explicite (en attente, non confirmé, conflit).
+     Toute action sensible demande une réauthentification et un motif.
+     Les écarts sont présentés de façon factuelle, sans accusation : l'outil montre les
+     opérations, le gérant juge.
+
+18. Plan de recette et critères d'acceptation globaux
+
+La recette couvre six familles de tests ; le MVP n'est accepté que si toutes passent sur le
+matériel pilote.
+
+                                                                                 27 / 33
+Famille de tests          Exemples de scénarios
+Fonctionnels
+Fraude et contournement   Vente multi-paiement, passation avec écart,
+                          annulation avec validation, réception avec lots
+Concurrence multi-postes
+Coupure réseau            Appel API sans permission, auto-validation,
+Panne électrique          tentative de modifier un solde, accès à une autre
+Restauration              officine
+
+                          Dernier article vendu sur deux postes, deux
+                          sessions simultanées
+
+                          8 h hors-ligne, renvois multiples, reconnexion
+                          intermittente
+
+                          Coupure pendant une vente, redémarrage du
+                          poste
+
+                          Restauration complète d'une officine en < 4 h
+
+Critères d'acceptation globaux (MVP)
+
+     La caisse reste en service H24 pendant plusieurs changements de shift sans remise à
+     zéro ni interruption.
+     Chaque passation identifie les deux collaborateurs et distingue théorique et remis.
+     Un écart de passation reste attaché à la session sortante ; reprise avec réserve
+     possible.
+     Le gérant crée plusieurs groupes personnalisés et ajoute autant de membres que
+     nécessaire, sans compte partagé.
+     Un employé ne voit et n'exécute que ses actions autorisées.
+     Une vente annulée reste consultable avec auteur, motif, validateur et contre-
+     opération.
+     Le chiffre d'affaires est recalculable depuis ses ventes, retours et annulations.
+     Espèces et paiements électroniques sont rapprochés séparément.
+     Une vente à crédit n'est pas comptée comme encaissement.
+     Une coupure réseau de 8 h ne provoque ni perte ni doublon.
+     Un lot périmé est bloqué à la vente.
+     Aucun utilisateur n'accède aux données d'une autre officine.
+     Une restauration complète est démontrée dans le délai cible.
+     Les changements de rôles, de permissions et les désactivations sont historisés.
+
+                                                                             28 / 33
+Livrables attendus du prestataire
+
+     Maquettes UX/UI : poste de caisse, back-office, gestion des équipes, passation.
+     Cahier des règles métier validé par le pharmacien référent.
+     Spécifications détaillées et matrice complète des permissions.
+     Architecture technique, schéma de données, stratégie de synchronisation hors-ligne.
+     Code source sur un dépôt Git appartenant au porteur du projet, scripts de
+     déploiement.
+     Environnements de test et de production séparés.
+     Tests automatisés, tests de sécurité, rapport de recette.
+     Documentation utilisateur, gérant, administrateur et support.
+     Plan de sauvegarde, restauration, supervision et gestion des incidents.
+     Formation des équipes pilotes et accompagnement au démarrage.
+
+19. Roadmap, déploiement pilote et gouvernance
+
+Le déploiement suit cinq phases séparées par des portes de décision ; la bascule
+définitive n'a lieu que lorsque tous les écarts du pilote sont expliqués. Les durées seront
+fixées après l'atelier de cadrage.
+
+Roadmap · 5 phases, 4 portes de décision
+
+Chaque porte est franchie sur décision du comité produit ; la dernière exige quatre
+semaines de pilote sans écart de caisse inexpliqué.
+
+Phases
+
+  1. Immersion terrain — observation de 8 à 10 officines : ventes, clôtures, passations,
+     réceptions, inventaires, logiciels concurrents, matériel, moyens de paiement, horaires
+     ; collecte de scénarios d'écarts réels anonymisés.
+
+                                                                                                                                                                                                                                                    29 / 33
+  2. Cadrage et prototype — réponses aux questions ouvertes, règles métier validées,
+     maquettes, prototype hors-ligne sur le matériel réel (arbitrage PWA / application
+     installée).
+
+  3. Développement MVP — lots fonctionnels de la section 4, tests automatisés, tests de
+     sécurité.
+
+  4. Pilote — 2 à 3 pharmacies de Saint-Louis, double tenue temporaire avec l'ancien
+     logiciel, rapprochement quotidien, procédure de retour arrière.
+
+  5. Bascule et V1 — bascule définitive, puis lot V1 et extension au Sénégal.
+
+Gouvernance
+
+     Comité produit toutes les deux semaines : porteur du projet, développeur principal,
+     pharmacien référent, représentant d'une officine pilote.
+     Chaque règle métier porte un statut : proposée, validée, développée, testée,
+     acceptée.
+     Classement des exigences en ateliers : « validée métier », « à confirmer terrain », « à
+     valider juridiquement / réglementairement », « reportée ».
+
+Critères de sortie du pilote
+
+     Zéro écart de caisse non expliqué pendant les quatre dernières semaines.
+     Zéro opération perdue ou dupliquée lors des tests de coupure.
+     100 % des tickets contrôlés présents dans le système.
+     Écarts de stock rattachés à une opération ou une régularisation motivée.
+     Satisfaction et volonté de payer confirmées par les titulaires.
+
+20. Risques, dépendances et questions ouvertes
+
+Le risque principal est de coder comme certitudes des règles pharmaceutiques, fiscales
+ou juridiques non validées ; le second est une robustesse hors-ligne insuffisante sur le
+matériel réel.
+
+Risques
+
+Risque                        Impact  Probabilité  Mitigation
+                              Élevé   Moyenne
+Règles réglementaires codées                       Statut « à valider », paramétrage
+sans validation                                    plutôt que code en dur,
+                                                   validation par pharmacien et
+                                                   juriste
+
+                                                   30 / 33
+Risque                            Impact  Probabilité  Mitigation
+PWA insuffisante pour le poste    Élevé   Moyenne
+de caisse                         Moyen   Élevée       Prototype sur matériel réel
+                                  Moyen   Moyenne      avant développement ; option
+Conflits de synchronisation       Moyen   Élevée       application installée
+multi-postes
+                                  Moyen   Élevée       Idempotence, conflits visibles,
+Résistance des équipes au         Élevé   Moyenne      règles métier explicites, tests
+contrôle nominatif                Moyen   Élevée       de concurrence
+
+Paiements mobiles non                                  Formation, présentation
+confirmables automatiquement                           factuelle des écarts, reprise
+                                                       avec réserve
+Matériel hétérogène
+(imprimantes, tiroirs, scanners)                       Saisie de référence, statut « en
+                                                       attente », rapprochement
+Coupures électriques longues                           manuel au MVP, intégration en
+                                                       V2
+Périmètre MVP qui gonfle
+                                                       Inventaire matériel en
+                                                       immersion, liste de
+                                                       compatibilité
+
+                                                       Onduleur, sauvegarde locale,
+                                                       procédure de reprise testée
+
+                                                       Arbitrage par le comité produit,
+                                                       V1 après validation terrain
+
+Dépendances
+
+     Pharmacien référent et juriste désignés.
+     2 à 3 officines pilotes engagées, plus 8 à 10 pour l'immersion.
+     Matériel pilote disponible pour le prototype.
+     Décision sur l'hébergement et les formalités CDP.
+
+Questions à trancher avant le développement
+
+     Les officines pilotes fonctionnent-elles réellement 24/24 ? Quels sont les horaires
+     exacts des shifts ?
+     Une caisse physique est-elle partagée entre équipes, ou existe-t-il plusieurs tiroirs /
+     postes ?
+     À la passation, le fonds espèces est-il remis intégralement, partiellement ou conservé
+     dans le tiroir ?
+     Qui peut accepter une passation avec réserve, et qui traite ensuite l'écart ?
+
+                                                       31 / 33
+Les ventes sont-elles possibles sur plusieurs postes en même temps ?
+Quels moyens de paiement sont réellement utilisés, et comment sont-ils confirmés ?
+Comment sont traités les crédits clients, IPM, assurances et remboursements ?
+Quels rôles pharmaceutiques et quelles opérations réglementées exigent une
+validation spécifique ?
+Quelle politique de conservation des tickets, journaux et données personnelles
+appliquer ?
+Quels matériels (ordinateurs, imprimantes, scanners, tiroirs, onduleurs) sont
+disponibles ?
+Quel niveau de hors-ligne est requis, et quelle durée de coupure supporter ?
+Quel pharmacien référent et quel juriste valideront les règles ?
+
+21. Glossaire
+
+Terme                 Définition
+Officine
+Poste de caisse       Entité pharmacie, avec ses données et paramètres
+Tiroir-caisse         propres
+Session de caisse
+Session utilisateur   Terminal ou point d'encaissement identifié
+Shift / équipe
+Passation             Contenant physique d'espèces associé à un poste
+Journal d'opérations  ou à une caisse
+Append-only
+Contre-opération      Période de responsabilité financière, avec fonds
+                      initial et clôture / passation
+
+                      Période pendant laquelle une personne est
+                      authentifiée
+
+                      Groupe organisationnel associé à une plage de
+                      travail
+
+                      Transfert formalisé de la responsabilité d'une
+                      caisse entre deux personnes
+
+                      Historique chronologique des opérations validées,
+                      non modifiable silencieusement
+
+                      Mode d'écriture où l'on ajoute sans jamais modifier
+                      ni supprimer
+
+                      Opération distincte qui annule ou compense une
+                      opération antérieure sans effacer sa trace
+
+                                                                           32 / 33
+Terme          Définition
+Rapprochement
+FEFO           Comparaison des montants attendus avec les
+Drill-down     montants comptés ou confirmés
+RPO / RTO
+IPM            First Expired, First Out : le premier lot à périmer
+               sort en premier
+
+               Navigation d'un total vers les opérations qui le
+               composent
+
+               Perte de données maximale tolérée / durée
+               maximale de restauration
+
+               Institution de prévoyance maladie (tiers payant)
+
+                                                                    33 / 33
+

@@ -1,0 +1,568 @@
+                   PHARVO
+
+                      CAHIER DES CHARGES RENFORCÉ
+
+Gestion d’officine • Caisse H24 • Équipes • Traçabilité • Sécurité
+
+Version de travail — Décembre 2026
+Base : dossier PHARVO initial de 15 pages, enrichi par les besoins d’administration des équipes et de continuité H24.
+
+PHARVO — Cahier des charges renforcé                                                                                   Page 1
+Sommaire
+
+• 1. Résumé exécutif
+• 2. Diagnostic critique du dossier initial
+• 3. Vision produit et principes non négociables
+• 4. Périmètre fonctionnel et feuille de route
+• 5. Espace administrateur du gérant
+• 6. Gestion des équipes matin, soir, nuit et groupes personnalisés
+• 7. Rôles et permissions granulaires
+• 8. Caisse H24 : fonctionnement continu et responsabilité par session
+• 9. Moteur de caisse, calculs et rapprochement
+• 10. Annulations, remboursements, corrections et opérations sensibles
+• 11. Stocks, médicaments, lots et fournisseurs
+• 12. Tableau de bord, rapports et investigation
+• 13. Mode hors connexion et continuité d’activité
+• 14. Sécurité, confidentialité et conformité
+• 15. Exigences non fonctionnelles et niveaux de service
+• 16. Parcours utilisateurs prioritaires
+• 17. Critères d’acceptation et scénarios de recette
+• 18. Livrables attendus du prestataire
+• 19. Déploiement pilote et gouvernance
+• 20. Questions à trancher avant le développement
+• 21. Recommandations finales et décisions de conception
+• Annexe A — Définitions
+• Annexe B — Statut des exigences
+
+PHARVO — Cahier des charges renforcé                                    Page 2
+1. Résumé exécutif
+
+PHARVO est une plateforme SaaS de gestion d’officine conçue autour d’une exigence centrale : chaque chiffre affiché doit
+pouvoir être expliqué, vérifié et rattaché à des opérations identifiables. Le produit ne doit pas être un simple logiciel de vente et
+de stock, mais un système de pilotage, de contrôle interne et de continuité opérationnelle.
+
+La priorité produit est la fiabilité des ventes, des encaissements, des stocks et des passations d’équipes. Le logiciel doit rester
+utilisable H24, y compris lors des changements d’équipes et des coupures Internet, sans perdre ni dupliquer les opérations.
+
+Le présent cahier des charges reprend le dossier PHARVO fourni, en conserve les orientations structurantes et les complète par
+les besoins exprimés : un espace administrateur du gérant, la création de groupes de travail (matin, soir, nuit ou équipes
+personnalisées), l’affectation de plusieurs collaborateurs à chaque groupe, des rôles individuels, et une caisse continue avec
+une responsabilité financière clairement attribuée.
+
+2. Diagnostic critique du dossier initial
+
+Le dossier initial est solide sur le principe « journal d’abord » : les soldes de stock, de caisse et les dettes doivent être calculés à
+partir des opérations, et non modifiés directement. Il prévoit aussi le hors-ligne, les comptes nominatifs, les clôtures, les lots et le
+journal d’audit.
+
+Élément du dossier initial            Appréciation                          Complément indispensable
+Journal d’opérations immuable         Très bon socle
+                                                                            Journal append-only, droits de consultation,
+Ouverture / clôture de caisse         Trop générique pour une activité H24  preuve d’intégrité, contre-opérations et tests
+                                                                            d’altération.
+Rôles des utilisateurs                Matrice trop limitée
+Hors connexion                        Bonne orientation                     Sessions par caissier et par poste, passation
+Paiements                             Modes cités mais peu détaillés        entre équipes, fonds de caisse, comptage par
+Tableau de bord                       5 indicateurs prévus                  mode de paiement.
+Sécurité                              Principes généraux
+                                                                            Rôles configurables, permissions granulaires,
+                                                                            groupes d’équipe et affectations individuelles.
+
+                                                                            Définir la durée, le périmètre local, les conflits,
+                                                                            les limites et les procédures de reprise.
+
+                                                                            Rapprochement séparé espèces, Wave,
+                                                                            Orange Money, carte, crédit et tiers payant.
+
+                                                                            Chaque indicateur doit avoir une formule, une
+                                                                            source, un horodatage et un drill-down.
+
+                                                                            MFA gérant, journal des accès, contrôle des
+                                                                            appareils, alertes, sauvegardes et tests de
+                                                                            restauration.
+
+Point de vigilance : le dossier initial mentionne plusieurs règles encore à valider par un pharmacien référent, un juriste ou les
+autorités compétentes. Elles doivent rester identifiées comme « à valider » et ne pas être codées comme des certitudes :
+produits réglementés, ventes à crédit, tiers payant, TVA, prix, conservation des données, hébergement et formalités de
+protection des données.
+
+3. Vision produit et principes non négociables
+
+Promesse fonctionnelle : « Chaque chiffre a une origine. Chaque opération a un responsable. Chaque écart peut être
+investigué. »
+• Une seule source de vérité : le journal des opérations validées.
+• Aucune suppression ou modification silencieuse d’une opération validée.
+• Correction par contre-opération ou régularisation liée à l’opération d’origine, avec motif, auteur, date et validation selon les
+droits.
+• Comptes individuels : aucun compte partagé pour les équipes ou les caissiers.
+• Les groupes matin/soir/nuit organisent le travail ; ils ne remplacent jamais l’identité individuelle de l’auteur.
+• La caisse reste disponible H24 ; les sessions de responsabilité peuvent changer sans interrompre le service.
+• Le hors-ligne ne doit ni perdre ni dupliquer une vente ; toute incertitude de synchronisation doit être visible.
+• Chaque indicateur financier doit être explicable par une liste d’opérations consultables.
+
+PHARVO — Cahier des charges renforcé                                                                                                Page 3
+Le système doit distinguer trois notions : (1) le poste ou tiroir-caisse physique, (2) la session de caisse qui porte le fonds et les
+mouvements d’une période de responsabilité, (3) la session utilisateur qui identifie la personne connectée. Ces trois notions ne
+doivent jamais être confondues.
+
+4. Périmètre fonctionnel et feuille de route
+
+Lot                                   Fonctionnalités                                    Priorité
+MVP indispensable
+                                      Administration de l’officine, comptes nominatifs,  Bloquant
+V1 après pilote                       groupes/équipes, rôles et permissions,
+V2                                    catalogue, lots, stock, ventes, caisse H24,
+Hors périmètre initial                sessions, passations, clôtures, journal d’audit,
+                                      fournisseurs/réceptions, alertes de péremption,
+                                      tableau de bord de contrôle, mode hors-ligne
+                                      caisse.
+
+                                      Dépenses et sorties contrôlées, gestion des        Après validation terrain
+                                      avoirs, crédits clients si validés, rapprochement
+                                      avancé des paiements mobiles, exports
+                                      comptables, rapports détaillés, gestion avancée
+                                      des rayons.
+
+                                      Application mobile de consultation,                Évolution
+                                      multi-officines, consolidation, intégrations
+                                      grossistes et opérateurs de paiement, analyses
+                                      avancées, gestion de fidélité.
+
+                                      Diagnostic médical, prescription automatisée,      Exclu
+                                      dossier patient détaillé, comptabilité
+                                      réglementaire complète et toute fonctionnalité
+                                      clinique non validée.
+
+Le MVP doit rester focalisé sur la fiabilité opérationnelle. Il vaut mieux livrer une caisse et un stock vérifiables qu’une longue liste
+de modules insuffisamment sécurisés.
+
+5. Espace administrateur du gérant
+
+Chaque officine dispose d’un espace administrateur sécurisé, accessible au titulaire ou au gérant désigné. Cet espace
+centralise le paramétrage, les utilisateurs, les équipes, les droits, les postes de caisse, les contrôles et les rapports.
+
+• Créer, modifier, désactiver et réactiver un compte utilisateur ; jamais réattribuer l’historique d’un ancien compte à un autre
+employé.
+
+• Créer un nombre non limité fonctionnellement de groupes : Matin, Soir, Nuit, Week-end, Remplaçants, Équipe inventaire ou
+groupes personnalisés.
+
+• Ajouter un nombre non limité fonctionnellement de membres dans chaque groupe, sous réserve des limites techniques et de
+l’abonnement convenu.
+
+• Affecter un même collaborateur à plusieurs groupes ou périodes si le gérant l’autorise ; gérer les dates de début et de fin
+d’affectation.
+
+• Définir un responsable de groupe ou chef d’équipe, sans lui accorder automatiquement les droits d’administrateur.
+
+• Créer des rôles prédéfinis et des rôles personnalisés ; attribuer des permissions par module et par action.
+
+• Définir les horaires indicatifs, les jours de présence, les remplacements et les absences.
+
+• Consulter les connexions, tentatives échouées, appareils, sessions ouvertes et opérations sensibles.
+
+• Configurer les seuils d’alerte, les motifs obligatoires, les validations à deux niveaux et les règles de clôture.
+
+• Consulter les rapports sans pouvoir altérer rétroactivement les écritures sources.
+
+La désactivation d’un employé ne supprime jamais ses ventes, validations, passations ou opérations historiques. Le gérant peut
+suspendre immédiatement son accès, révoquer ses sessions et conserver les preuves.
+
+6. Gestion des équipes matin, soir, nuit et groupes personnalisés
+
+PHARVO doit permettre au gérant d’organiser le personnel selon le fonctionnement réel de l’officine. Les groupes sont des
+unités d’organisation et de planification ; les permissions restent attachées aux personnes et à leurs rôles.
+
+PHARVO — Cahier des charges renforcé                                                                               Page 4
+Fonction                                                         Comportement attendu
+Création du groupe
+Membres                                                          Nom libre, description, couleur facultative, type
+Postes et métiers                                                (matin/soir/nuit/personnalisé), statut actif/inactif.
+
+Responsable d’équipe                                             Ajout/retrait de membres, dates d’affectation, historique des
+Remplacement                                                     changements, effectif non plafonné par règle métier.
+Historique
+                                                                 Affecter une fonction opérationnelle : caissier, vendeur, préparateur,
+                                                                 réceptionnaire, responsable de shift, pharmacien, etc. La liste doit être
+                                                                 configurable et validée par l’officine.
+
+                                                                 Peut suivre la présence et préparer la passation si le gérant l’autorise ;
+                                                                 ne peut pas s’octroyer des droits.
+
+                                                                 Remplacement temporaire daté, avec traçabilité de l’auteur de
+                                                                 l’affectation et du validateur.
+
+                                                                 Conserver les anciens groupes, membres, fonctions et périodes pour
+                                                                 expliquer les opérations passées.
+
+Un groupe ne doit jamais partager un identifiant de connexion. Chaque membre s’authentifie avec son propre compte ou PIN
+individuel sécurisé. Une vente doit porter l’identité de la personne qui l’a réellement saisie, même si elle appartient à l’équipe du
+matin.
+
+7. Rôles et permissions granulaires
+
+Le système doit proposer une matrice de permissions configurable. Les profils ci-dessous sont des modèles de départ,
+modifiables par le gérant dans les limites des règles de sécurité et des obligations professionnelles.
+
+Rôle type                             Autorisations indicatives                          Restrictions par défaut
+Titulaire / gérant
+Pharmacien responsable / assistant    Paramétrage, utilisateurs, groupes, rôles,         Actions sensibles conservées dans le journal ;
+Responsable de shift                  rapports, validations, consultation audit, règles  MFA obligatoire.
+Caissier                              de caisse.
+Vendeur / préparateur
+Réceptionnaire stock                  Opérations pharmaceutiques autorisées,             Pas de gestion des accès administrateur sauf
+Auditeur / lecture seule              supervision, validation selon délégation,          délégation explicite.
+                                      consultation de rapports.
+
+                                      Suivi de l’équipe, préparation et validation de    Ne peut pas effacer ou réécrire des opérations.
+                                      passation selon délégation, consultation des
+                                      anomalies du shift.
+
+                                      Vente, encaissement, ouverture de sa session,      Annulation, remboursement, remise et
+                                      comptage, demande                                  correction soumis à permission/validation.
+                                      d’annulation/remboursement.
+
+                                      Recherche produit, préparation ou opérations       Pas d’accès caisse ou de régularisation de
+                                      autorisées par l’officine.                         stock par défaut.
+
+                                      Réception de livraison, saisie lots, quantités,    Validation finale ou correction de stock soumise
+                                      écarts et documents.                               à habilitation.
+
+                                      Consultation des rapports et journaux autorisés. Aucune écriture ni modification.
+
+Chaque permission doit être définie par action : consulter, créer, valider, annuler, exporter, paramétrer. Prévoir aussi des limites
+par poste, période, montant, groupe ou type d’opération. Le gérant peut exiger une deuxième validation au-delà d’un seuil.
+
+8. Caisse H24 : fonctionnement continu et responsabilité par
+session
+
+Exigence majeure : l’activité de caisse ne doit jamais être bloquée par la fin d’un shift, la déconnexion d’un employé, un
+changement de caissier ou une clôture de session individuelle. Le service commercial doit pouvoir continuer 24 heures sur 24.
+
+La continuité H24 ne signifie pas qu’une session de caisse individuelle reste ouverte indéfiniment. PHARVO doit gérer une
+caisse physique ou logique en continu et des sessions de responsabilité successives, rattachées à des utilisateurs nominatifs.
+
+Objet                                                            Règle fonctionnelle
+Caisse / tiroir
+                                                                 Identifiant unique du point d’encaissement ; état disponible, ouvert, en
+                                                                 maintenance ou bloqué.
+
+PHARVO — Cahier des charges renforcé                                                                                                 Page 5
+Objet                                 Règle fonctionnelle
+Session de caisse
+Connexion utilisateur                 Période de responsabilité d’un caissier ou d’un responsable désigné,
+Passation                             avec fonds initial, heures et poste.
+Continuité
+Clôture journalière                   Connexion individuelle, avec verrouillage automatique et
+Plusieurs caissiers                   réauthentification pour action sensible.
+
+                                      Le sortant déclare son comptage ; l’entrant vérifie le fonds repris ; les
+                                      deux identités, heures et montants sont conservés.
+
+                                      La session suivante peut commencer après la passation, sans
+                                      interrompre le poste de vente ni réinitialiser les soldes.
+
+                                      Rapport de journée civile ou période configurable, sans imposer la
+                                      fermeture de la caisse H24.
+
+                                      Autoriser plusieurs postes/tiroirs et sessions simultanées, si
+                                      l’organisation de l’officine le nécessite.
+
+Le gérant doit pouvoir configurer les périodes de shift (ex. matin, soir, nuit) et les heures de relais. Les horaires ne doivent pas
+être codés en dur : une officine peut fonctionner 24/24, une autre jusqu’à minuit, et les périodes peuvent évoluer.
+
+Une passation n’est pas une simple déconnexion. Elle comprend au minimum : date/heure, caisse concernée, identité du
+sortant, identité de l’entrant, fonds théorique, espèces comptées, paiements électroniques à rapprocher, sorties/entrées
+autorisées, écart constaté, commentaire, pièces justificatives éventuelles et signatures/confirmations des deux personnes.
+
+Si le montant remis ne correspond pas au montant attendu, le système enregistre un écart de passation. L’équipe entrante peut
+confirmer la reprise avec réserve ; elle ne doit pas être obligée d’endosser silencieusement un écart antérieur.
+
+9. Moteur de caisse, calculs et rapprochement
+
+Le solde de caisse doit être calculé à partir des mouvements validés. Il ne doit jamais être une valeur librement éditable. Le
+système doit distinguer le chiffre d’affaires, les encaissements, les espèces physiques, les paiements électroniques, les
+créances et les mouvements de fonds.
+
+• Fonds théorique espèces = fonds initial + encaissements espèces + entrées de caisse autorisées − remboursements espèces
+− sorties autorisées − dépôts/retraits de caisse.
+
+• Montant compté = somme réellement déclarée et vérifiée lors du comptage physique.
+
+• Écart espèces = montant compté − fonds théorique espèces.
+
+• Pour chaque moyen électronique, distinguer montant déclaré, montant confirmé par le prestataire ou relevé, montant en
+attente et écart.
+
+• Ne jamais assimiler automatiquement une vente à un encaissement : une vente à crédit ou tiers payant doit être comptabilisée
+selon son statut propre.
+
+• Une vente multi-paiement doit conserver le détail de chaque fraction et son moyen de règlement.
+
+• Les frais, remises, avoirs, remboursements et annulations doivent être des opérations distinctes et traçables.
+
+Tout écran de chiffre d’affaires doit permettre d’ouvrir le détail : tickets inclus, retours, annulations, remises, paiements,
+utilisateurs, caisses, dates et heures. Le système doit afficher la période, le fuseau horaire, le statut des données synchronisées
+et la date de dernière actualisation.
+
+Un montant ne doit jamais changer sans événement explicatif. Si un rapport est recalculé après synchronisation, PHARVO doit
+montrer les opérations nouvelles ou corrigées et conserver la version précédente du rapport ou son historique de génération.
+
+10. Annulations, remboursements, corrections et opérations
+sensibles
+
+• Une vente validée n’est pas supprimée ; elle est compensée par une annulation ou un retour lié au ticket initial.
+
+• Une demande d’annulation par un caissier peut nécessiter l’approbation d’un responsable habilité.
+
+• Le motif doit être choisi dans une liste paramétrable et complété par un commentaire si nécessaire.
+
+• Le remboursement doit être relié à la vente d’origine, au moyen de paiement initial et au bénéficiaire selon les règles de
+l’officine.
+
+PHARVO — Cahier des charges renforcé                                                                                          Page 6
+• Les remises exceptionnelles, changements de prix, sorties de caisse, corrections de paiement et régularisations nécessitent
+une permission dédiée.
+• Les opérations au-dessus d’un seuil défini peuvent exiger une double validation.
+• Le journal conserve l’état avant/après, l’auteur, le validateur, l’heure, le terminal, le motif et les références associées.
+• Une opération en attente de validation ne doit pas être comptabilisée comme opération définitivement validée.
+Les administrateurs techniques ne doivent pas disposer d’une fonction applicative permettant de réécrire l’historique métier. Les
+interventions de maintenance exceptionnelles doivent être encadrées, journalisées et auditées.
+
+11. Stocks, médicaments, lots et fournisseurs
+
+• Catalogue produit : dénomination, présentation, code-barres, famille, prix et paramètres à valider avec le pharmacien référent.
+• Gestion des lots : numéro de lot, date de péremption, quantité, fournisseur, prix d’achat et document de réception.
+• Sortie selon FEFO (premier lot à périmer, premier sorti) lorsque cela est applicable ; blocage des lots périmés.
+• Réception : commande/bon, quantités attendues et reçues, lots, écarts, produits abîmés, documents et auteur.
+• Mouvements typés : réception, vente, retour client, retour fournisseur, casse, péremption, inventaire, transfert et régularisation.
+• Inventaire : comptage, gel éventuel de zone, comparaison théorique/réel, validation motivée des écarts.
+• Seuils de stock et alertes de rupture, surstock et péremption proche.
+• Historique complet du produit : opérations, utilisateurs, dates, lots et pièces justificatives.
+Le stock affiché doit être dérivé des mouvements. Toute correction se fait par une opération de régularisation tracée, jamais par
+la saisie directe d’un nouveau solde.
+
+12. Tableau de bord, rapports et investigation
+
+Le tableau de bord gérant doit afficher au minimum les indicateurs suivants, chacun avec sa formule, sa période et son accès au
+détail : chiffre d’affaires net, encaissements par mode de paiement, solde théorique par caisse, écarts de caisse,
+ventes/annulations/remboursements, ruptures, péremptions proches, anomalies ouvertes et activité par équipe/shift.
+• Filtres par date, heure, poste, caissier, équipe, produit, mode de paiement et statut de synchronisation.
+• Vue comparative entre équipes et shifts, sans attribuer automatiquement un écart à une équipe si la passation est contestée.
+• Rapport de passation et rapport de clôture imprimable/exportable.
+• Historique des modifications de prix, annulations, remises, remboursements et régularisations.
+• Recherche d’une opération par numéro de ticket, montant, utilisateur, produit, date ou identifiant.
+• Drill-down : du total vers la liste des opérations, puis vers le détail de chaque opération.
+• Export PDF/Excel/CSV avec date d’extraction, période, auteur de l’export et filtres appliqués.
+Le tableau de bord ne doit pas masquer les anomalies : les montants en attente de synchronisation, les opérations non
+confirmées et les écarts non résolus doivent être signalés visiblement et exclus des totaux définitifs lorsque leur statut l’exige.
+
+13. Mode hors connexion et continuité d’activité
+
+Le poste de caisse doit pouvoir poursuivre les opérations essentielles lors d’une coupure Internet. Le dossier initial propose une
+PWA ou une application installée avec stockage local. Le choix final doit être validé par un prototype sur le matériel réel ; une
+PWA seule ne garantit pas automatiquement une robustesse suffisante pour toutes les contraintes d’un poste de caisse.
+• Fonctions hors-ligne à définir et tester : authentification locale sécurisée, consultation du catalogue/stock local, vente,
+encaissement, ticket, journal local et passation si les données nécessaires sont disponibles.
+• Chaque opération reçoit un identifiant unique généré localement, une date/heure locale, un terminal et un utilisateur.
+• Une file de synchronisation conserve les opérations jusqu’à confirmation serveur ; un renvoi ne crée jamais de doublon.
+• Les statuts sont visibles : local en attente, envoyé, confirmé, rejeté, conflit à résoudre.
+• Les conflits (ex. vente simultanée du dernier article sur deux postes) sont signalés et soumis à une règle métier ; aucune
+résolution silencieuse.
+
+PHARVO — Cahier des charges renforcé  Page 7
+• Après reconnexion, le système rapproche les événements locaux et serveur, puis actualise les soldes.
+
+• Prévoir batterie/onduleur, procédure de panne électrique, sauvegarde locale contrôlée et tests de reprise.
+
+La durée de coupure cible doit être définie avec les officines pilotes. Le dossier initial propose un test de huit heures sans perte
+ni doublon : cette cible doit être conservée comme scénario de recette si elle correspond au terrain. Le système doit également
+signaler clairement qu’un poste hors ligne ne dispose pas nécessairement des informations les plus récentes des autres postes.
+
+14. Sécurité, confidentialité et conformité
+
+• Comptes nominatifs, mots de passe robustes, PIN individuel pour les opérations rapides et MFA obligatoire pour le
+titulaire/gérant.
+• Contrôle d’accès côté serveur et base de données ; masquer un bouton dans l’interface ne constitue pas une protection.
+• Isolation stricte des données entre officines, avec tests automatiques d’accès croisé.
+• Chiffrement des communications et des sauvegardes ; gestion sécurisée des secrets.
+• Journal des connexions, appareils, tentatives échouées, changements de droits et opérations sensibles.
+• Verrouillage automatique, révocation des sessions et procédure de départ d’un employé.
+• Sauvegardes chiffrées, externalisées et restaurations régulièrement testées.
+• Minimisation des données personnelles et accès strictement limité aux données éventuellement nécessaires.
+• Politique de conservation, export, suppression légale et gestion des incidents à formaliser.
+Le dossier initial cite la loi sénégalaise n° 2008-12 et la Commission de protection des données personnelles (CDP). Les
+obligations applicables, les formalités, la localisation d’hébergement, les durées de conservation et les règles professionnelles
+doivent être confirmées par un juriste et les interlocuteurs compétents avant la mise en production. Les règles relatives aux
+produits réglementés doivent être validées par un pharmacien référent et les autorités concernées.
+
+15. Exigences non fonctionnelles et niveaux de service
+
+Exigence                              Cible de recette proposée
+Disponibilité opérationnelle
+Temps de réponse                      Caisse utilisable H24 selon les plages d’ouverture configurées ;
+Intégrité                             procédure de continuité documentée.
+Traçabilité
+Auditabilité                          Après scan/recherche produit : moins d’une seconde sur le matériel
+Restauration                          pilote, hors latence externe.
+Formation
+Évolutivité                           Zéro perte et zéro doublon lors des scénarios de coupure et de reprise.
+Sauvegarde
+                                      100 % des opérations financières et de stock validées attribuées à un
+                                      compte individuel.
+
+                                      Un chiffre du tableau de bord doit pouvoir être détaillé jusqu’aux
+                                      opérations sources.
+
+                                      Restauration complète d’une officine en moins de 4 heures, cible à
+                                      tester.
+
+                                      Un caissier doit pouvoir réaliser une vente standard après une formation
+                                      ciblée d’environ une heure.
+
+                                      Architecture multi-officines isolée ; nombre de membres non plafonné
+                                      fonctionnellement, avec limites techniques documentées.
+
+                                      Sauvegardes automatisées et test de restauration périodique ; objectifs
+                                      RPO/RTO à contractualiser.
+
+H24 est une exigence de continuité métier, pas une promesse d’absence absolue de panne. Le contrat de service devra
+préciser disponibilité cible, maintenance planifiée, support, délais de prise en charge, sauvegardes, RPO et RTO.
+
+16. Parcours utilisateurs prioritaires
+
+1. Vente : identification du caissier → recherche/scan → sélection du lot → quantité → paiement par un ou plusieurs moyens →
+validation → ticket et mouvement de stock.
+
+PHARVO — Cahier des charges renforcé                                                                                 Page 8
+2. Passation : caissier sortant demande le relais → comptage détaillé → rapprochement par mode de paiement → déclaration
+d’écart éventuel → confirmation de l’entrant → nouvelle session de responsabilité.
+3. Clôture de session : comptage physique → calcul du théorique → comparaison → commentaire obligatoire en cas d’écart →
+validation selon les droits → rapport archivé.
+4. Annulation : recherche du ticket → demande motivée → validation par personne habilitée si nécessaire → contre-opération
+liée → mise à jour des soldes dérivés.
+5. Investigation : sélection d’un montant anormal → affichage de la formule → liste des opérations → détail de l’opération →
+utilisateur, terminal, heure et historique.
+6. Réception fournisseur : document → quantités → lots et péremptions → écarts → validation → mouvement de stock et dette
+fournisseur selon règles validées.
+7. Administration : création du groupe → ajout des collaborateurs → attribution de leurs rôles individuels → définition des
+horaires → affectation des postes → contrôle des accès.
+
+17. Critères d’acceptation et scénarios de recette
+
+• Une caisse peut rester en service H24 pendant plusieurs changements de shift sans remise à zéro des soldes ni interruption
+des ventes.
+• Chaque passation identifie les deux collaborateurs et distingue le fonds théorique du montant réellement remis.
+• Un écart constaté à la passation reste attaché à la session sortante ; l’entrant peut reprendre avec réserve.
+• Un gérant peut créer plusieurs groupes personnalisés et ajouter autant de membres que nécessaire sans compte partagé.
+• Un employé ne voit et n’exécute que les actions autorisées par ses permissions effectives.
+• Une vente annulée reste consultable avec son auteur, son motif, son validateur et sa contre-opération.
+• Un chiffre d’affaires est recalculable à partir des ventes, retours et annulations qui le composent.
+• Les espèces et les paiements électroniques sont rapprochés séparément.
+• Une vente à crédit n’est pas comptée comme encaissement espèces ou paiement mobile.
+• Une coupure réseau de huit heures ne provoque aucune perte ni duplication lors de la synchronisation.
+• Un lot périmé est bloqué à la vente, selon les règles validées.
+• Un utilisateur d’une officine ne peut accéder aux données d’une autre officine.
+• Une restauration complète depuis sauvegarde est démontrée dans le délai cible.
+• Les changements de rôles, de permissions et les désactivations de comptes sont historisés.
+La recette doit inclure des tests normaux, des tests de fraude/contournement, des tests de concurrence multi-postes, des tests
+de coupure réseau, des tests de reprise après panne électrique et des tests de restauration.
+
+18. Livrables attendus du prestataire
+
+• Maquettes UX/UI du poste de caisse, du back-office gérant, de la gestion des équipes et de la passation.
+• Cahier des règles métier validé par un pharmacien référent.
+• Spécifications fonctionnelles détaillées et matrice complète des permissions.
+• Architecture technique, schéma de données et stratégie de synchronisation hors-ligne.
+• Code source, dépôt Git appartenant au porteur du projet et scripts de déploiement.
+• Environnements de test et de production séparés.
+• Tests automatisés, tests de sécurité et rapport de recette.
+• Documentation utilisateur, gérant, administrateur et support.
+• Plan de sauvegarde, restauration, supervision et gestion des incidents.
+• Formation des équipes pilotes et accompagnement au démarrage.
+
+PHARVO — Cahier des charges renforcé  Page 9
+19. Déploiement pilote et gouvernance
+
+Le dossier initial recommande une immersion auprès de 8 à 10 officines, puis un pilote dans 2 à 3 pharmacies. Cette approche
+doit être conservée : elle permettra de vérifier les pratiques réelles, les logiciels concurrents, les équipements, les moyens de
+paiement et les horaires de travail.
+• Avant le pilote : observation des ventes, clôtures, passations, réceptions et inventaires ; collecte de scénarios d’écarts réels
+anonymisés.
+• Pendant le pilote : double tenue temporaire avec l’ancien logiciel, rapprochement quotidien et procédure de retour arrière.
+• Ne pas basculer définitivement tant que les écarts ne sont pas expliqués et que les utilisateurs ne maîtrisent pas les
+procédures.
+• Comité produit toutes les deux semaines : porteur du projet, développeur principal, pharmacien référent et représentant d’une
+officine pilote.
+• Chaque règle métier porte un statut : proposée, validée, développée, testée, acceptée.
+Indicateurs de succès : zéro écart de caisse non expliqué pendant les quatre dernières semaines du pilote ; zéro opération
+perdue ou dupliquée lors des tests de coupure ; 100 % des tickets contrôlés présents dans le système ; écarts de stock
+rattachés à une opération ou une régularisation motivée ; satisfaction et volonté de payer confirmées par les titulaires.
+
+20. Questions à trancher avant le développement
+
+• Les officines pilotes fonctionnent-elles réellement 24/24 ou certaines ferment-elles la nuit ? Quels sont les horaires exacts des
+shifts ?
+• Une caisse physique est-elle partagée entre équipes ou existe-t-il plusieurs tiroirs/postes ?
+• À la passation, le fonds espèces est-il remis intégralement, partiellement ou conservé dans le tiroir ?
+• Qui peut accepter une passation avec réserve et qui traite ensuite l’écart ?
+• Les ventes sont-elles possibles sur plusieurs postes en même temps ?
+• Quels moyens de paiement sont réellement utilisés et comment sont-ils confirmés ?
+• Comment sont traités les crédits clients, IPM, assurances et remboursements ?
+• Quels rôles pharmaceutiques et quelles opérations réglementées nécessitent une validation spécifique ?
+• Quelle politique de conservation des tickets, journaux et données personnelles doit être appliquée ?
+• Quels matériels (ordinateurs, imprimantes, scanners, tiroirs, onduleurs) sont disponibles ?
+• Quel niveau de fonctionnement hors-ligne est requis et quelle durée de coupure faut-il supporter ?
+• Quel pharmacien référent et quel juriste valideront les règles métier et réglementaires ?
+
+21. Recommandations finales et décisions de conception
+
+Décision 1 — Concevoir une caisse H24 à sessions successives : le poste reste opérationnel, mais chaque période de
+responsabilité est attribuée à une personne ou à une équipe identifiée.
+Décision 2 — Séparer groupe, rôle et utilisateur : le groupe organise le planning ; le rôle donne les permissions ; le compte
+individuel attribue chaque action à son auteur.
+Décision 3 — Imposer une passation formalisée : comptage, rapprochement, confirmation des deux parties, réserves et
+traitement des écarts.
+Décision 4 — Calculer les soldes à partir d’un journal d’opérations append-only, avec contre-opérations et contrôles
+transactionnels.
+Décision 5 — Ne pas afficher un chiffre comme définitif s’il dépend d’opérations locales non synchronisées ou de paiements non
+confirmés ; son statut doit être visible.
+Décision 6 — Faire valider les règles pharmaceutiques, fiscales, comptables et de protection des données avant leur codage
+définitif.
+La différenciation de PHARVO doit être démontrable : le titulaire ne doit plus seulement voir un montant. Il doit pouvoir
+comprendre comment ce montant a été constitué, par qui, à quel moment, à partir de quelles ventes et avec quels moyens de
+paiement.
+
+PHARVO — Cahier des charges renforcé  Page 10
+Annexe A — Définitions                Définition
+
+ Terme                                Entité pharmacie, avec ses données et paramètres propres.
+ Officine
+ Poste de caisse                      Terminal ou point d’encaissement identifié.
+ Tiroir-caisse
+ Session de caisse                    Contenant physique d’espèces associé à un poste ou à une caisse.
+
+ Session utilisateur                  Période de responsabilité financière, avec fonds initial et
+ Shift / équipe                       clôture/passation.
+ Journal d’opérations
+                                      Période pendant laquelle une personne est authentifiée.
+ Contre-opération
+                                      Groupe organisationnel associé à une plage de travail.
+ Rapprochement
+                                      Historique chronologique des opérations validées, non modifiable
+                                      silencieusement.
+
+                                      Opération distincte qui annule ou compense une opération antérieure
+                                      sans effacer sa trace.
+
+                                      Comparaison des montants attendus avec les montants comptés ou
+                                      confirmés.
+
+Annexe B — Statut des exigences
+
+Les exigences du présent document sont proposées comme base de cadrage. Elles doivent être classées pendant les ateliers :
+« validée métier », « à confirmer terrain », « à valider juridiquement/réglementairement » ou « reportée ». Aucune hypothèse
+réglementaire ne doit être transformée en règle logicielle sans validation documentée.
+
+PHARVO — Cahier des charges renforcé  Page 11
+
