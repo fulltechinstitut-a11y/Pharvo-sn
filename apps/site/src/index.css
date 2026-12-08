@@ -1,0 +1,61 @@
+@import 'tailwindcss';
+
+/* Charte PHARVO : vert du logo, dégradé orange de l'arc et du « V ». */
+@theme {
+  --color-brand-50: #eef7f2;
+  --color-brand-100: #d5ebdf;
+  --color-brand-200: #a9d5bd;
+  --color-brand-600: #0b6a4c;
+  --color-brand-700: #0a5c43;
+  --color-brand-800: #034b37;
+  --color-brand-900: #02392a;
+  --color-brand-950: #012219;
+  --color-accent-50: #fff6e6;
+  --color-accent-100: #feeac4;
+  --color-accent-400: #f4a416;
+  --color-accent-500: #ec8a12;
+  --color-accent-600: #d9581b;
+  --font-sans: 'Lexend', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.text-gradient {
+  background-image: linear-gradient(100deg, var(--color-accent-400), var(--color-accent-600));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.bg-gradient-accent {
+  background-image: linear-gradient(100deg, var(--color-accent-400), var(--color-accent-600));
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.word-in {
+  animation: word-in 0.45s ease-out both;
+}
