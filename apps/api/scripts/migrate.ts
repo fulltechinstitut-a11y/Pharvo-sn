@@ -5,12 +5,13 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Client } from 'pg';
+import { pgConfigFromEnv } from '../src/database/pg-config';
 
 async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error('DATABASE_URL manquant');
+  const config = pgConfigFromEnv();
+  if (!config) throw new Error('DATABASE_URL manquant');
   const dir = join(__dirname, '..', 'migrations');
-  const client = new Client({ connectionString: url });
+  const client = new Client(config);
   await client.connect();
   try {
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
