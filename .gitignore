@@ -14,3 +14,4 @@ Thumbs.db
 !.vscode/extensions.json
 .claude/settings.local.json
 .local/
+.vercel/
