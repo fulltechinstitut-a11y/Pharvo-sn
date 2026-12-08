@@ -21,14 +21,22 @@ Sa valeur centrale est **la preuve** : les soldes de caisse, de stock et de cré
 
 ## Documentation
 
-| Document | Contenu |
-|---|---|
-| [docs/PLAN_DEVELOPPEMENT.md](docs/PLAN_DEVELOPPEMENT.md) | Plan de développement : architecture, stack, phases, sprints, tests |
-| [docs/sources/PHARVO - PRD.pdf](docs/sources/) | Product Requirements Document v1.0 |
-| [docs/sources/PHARVO - Cahier des charges renforce.pdf](docs/sources/) | Cahier des charges renforcé (déc. 2026) |
+| Document                                                               | Contenu                                                             |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [docs/PLAN_DEVELOPPEMENT.md](docs/PLAN_DEVELOPPEMENT.md)               | Plan de développement : architecture, stack, phases, sprints, tests |
+| [docs/sources/PHARVO - PRD.pdf](docs/sources/)                         | Product Requirements Document v1.0                                  |
+| [docs/sources/PHARVO - Cahier des charges renforce.pdf](docs/sources/) | Cahier des charges renforcé (déc. 2026)                             |
 
 ## Statut
 
-Phase 0 — cadrage. Le code applicatif n'est pas encore initialisé (voir le plan, Sprint 0).
+Sprint S0 (fondations) : monorepo, API NestJS, caisse et back-office React, CI. Voir [CONTRIBUTING.md](CONTRIBUTING.md) pour démarrer.
+
+| Dossier           | Rôle                                                                      |
+| ----------------- | ------------------------------------------------------------------------- |
+| `apps/api`        | API métier NestJS + Fastify, migrations SQL                               |
+| `apps/pos`        | Poste de caisse (React, PWA hors-ligne à venir)                           |
+| `apps/backoffice` | Back-office gérant (React)                                                |
+| `packages/domain` | Types et règles partagés : opérations, montants XOF, chaînage de hachages |
+| `docs/adr`        | Décisions d'architecture                                                  |
 
 Interface en français · montants en FCFA (XOF) · fuseau `Africa/Dakar`.

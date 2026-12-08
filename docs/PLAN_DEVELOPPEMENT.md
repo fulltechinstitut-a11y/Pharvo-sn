@@ -39,14 +39,14 @@ exports comptables, mobile, multi-officines consolidé, intégrations grossistes
 
 ### Benchmark WinPharma (référence marché, France)
 
-| WinPharma propose | Pertinence pour PHARVO | Lot |
-|---|---|---|
+| WinPharma propose                                                           | Pertinence pour PHARVO                                                        | Lot                                   |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------- |
 | Commandes automatisées (winAutopilote), contrôle commandé / livré / facturé | Forte : suggestions de commande sur seuils, rapprochement réception / facture | V1 (suggestions), V2 (EDI grossistes) |
-| Statistiques, marges, performance équipe (winStat) | Forte, mais toujours avec drill-down (notre différenciateur) | MVP (indicateurs) → V1 (marges) |
-| Cahier de liaison d'équipe (winTeam) | Utile pour les passations H24 | V1 (commentaires de passation au MVP) |
-| Vente mobile au comptoir, automate d'encaissement | Faible au démarrage | V2 |
-| Sauvegarde temps réel, serveur de secours | Forte : rejoint notre exigence hors-ligne / restauration < 4 h | MVP |
-| Lecture d'ordonnance, Ségur, HAS | Spécifique France, hors périmètre (pas de dossier patient) | Exclu |
+| Statistiques, marges, performance équipe (winStat)                          | Forte, mais toujours avec drill-down (notre différenciateur)                  | MVP (indicateurs) → V1 (marges)       |
+| Cahier de liaison d'équipe (winTeam)                                        | Utile pour les passations H24                                                 | V1 (commentaires de passation au MVP) |
+| Vente mobile au comptoir, automate d'encaissement                           | Faible au démarrage                                                           | V2                                    |
+| Sauvegarde temps réel, serveur de secours                                   | Forte : rejoint notre exigence hors-ligne / restauration < 4 h                | MVP                                   |
+| Lecture d'ordonnance, Ségur, HAS                                            | Spécifique France, hors périmètre (pas de dossier patient)                    | Exclu                                 |
 
 **Positionnement** : WinPharma est un logiciel Windows riche en automatisations ; PHARVO se différencie par
 la **traçabilité individuelle**, la **caisse H24 à passations**, le **rapprochement des paiements
@@ -82,21 +82,21 @@ mobiles africains** et le **SaaS hors-ligne first** adapté aux coupures.
 
 ### Choix techniques proposés (à confirmer par le développeur principal)
 
-| Couche | Choix | Justification |
-|---|---|---|
-| Langage | TypeScript partout | Types partagés caisse / API / back-office (schémas d'opérations) |
-| Monorepo | pnpm workspaces + Turborepo | `apps/api`, `apps/pos`, `apps/backoffice`, `packages/domain`, `packages/ui` |
-| API | NestJS + Fastify | Modules, guards de permissions, validation (zod) |
-| Accès BD | Kysely (SQL typé) + migrations SQL | Contrôle fin des triggers, RLS, transactions SERIALIZABLE |
-| Base | PostgreSQL 16 | ACID, RLS multi-tenant, `REVOKE UPDATE, DELETE` sur le journal |
-| Files | Redis + BullMQ | Exports, alertes, recalcul de projections |
-| Front | React + Vite + TanStack Query/Router + Tailwind + shadcn/ui | Rapide, accessible, clavier |
-| Hors-ligne | PWA + Dexie (IndexedDB) + Service Worker | À valider par prototype ; repli **Tauri** (coquille desktop) pour impression ESC/POS, tiroir, stockage robuste |
-| Auth | argon2id, PIN haché, TOTP (MFA), sessions révoquables | Exigences §14 |
-| Exports | Puppeteer (PDF), ExcelJS (XLSX), CSV | Métadonnées d'extraction incluses |
-| Tests | Vitest, Testcontainers (PG), Playwright, k6 | Unitaires, intégration, E2E, charge |
-| CI/CD | GitHub Actions | Lint, tests, tests d'isolation multi-tenant, build |
-| Hébergement | Docker ; localisation à décider (Sénégal vs UE) | Dépend de la CDP / loi 2008-12 |
+| Couche      | Choix                                                       | Justification                                                                                                  |
+| ----------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Langage     | TypeScript partout                                          | Types partagés caisse / API / back-office (schémas d'opérations)                                               |
+| Monorepo    | pnpm workspaces + Turborepo                                 | `apps/api`, `apps/pos`, `apps/backoffice`, `packages/domain`, `packages/ui`                                    |
+| API         | NestJS + Fastify                                            | Modules, guards de permissions, validation (zod)                                                               |
+| Accès BD    | Kysely (SQL typé) + migrations SQL                          | Contrôle fin des triggers, RLS, transactions SERIALIZABLE                                                      |
+| Base        | PostgreSQL 16                                               | ACID, RLS multi-tenant, `REVOKE UPDATE, DELETE` sur le journal                                                 |
+| Files       | Redis + BullMQ                                              | Exports, alertes, recalcul de projections                                                                      |
+| Front       | React + Vite + TanStack Query/Router + Tailwind + shadcn/ui | Rapide, accessible, clavier                                                                                    |
+| Hors-ligne  | PWA + Dexie (IndexedDB) + Service Worker                    | À valider par prototype ; repli **Tauri** (coquille desktop) pour impression ESC/POS, tiroir, stockage robuste |
+| Auth        | argon2id, PIN haché, TOTP (MFA), sessions révoquables       | Exigences §14                                                                                                  |
+| Exports     | Puppeteer (PDF), ExcelJS (XLSX), CSV                        | Métadonnées d'extraction incluses                                                                              |
+| Tests       | Vitest, Testcontainers (PG), Playwright, k6                 | Unitaires, intégration, E2E, charge                                                                            |
+| CI/CD       | GitHub Actions                                              | Lint, tests, tests d'isolation multi-tenant, build                                                             |
+| Hébergement | Docker ; localisation à décider (Sénégal vs UE)             | Dépend de la CDP / loi 2008-12                                                                                 |
 
 ### Modèle de données — noyau « journal d'abord »
 
@@ -113,13 +113,13 @@ mobiles africains** et le **SaaS hors-ligne first** adapté aux coupures.
 
 ## 3. Phases et portes de décision
 
-| Phase | Durée indicative | Sortie / porte |
-|---|---|---|
-| **0. Immersion terrain** | 3–4 sem. | 8–10 officines observées, réponses aux questions ouvertes (§20 PRD), inventaire matériel |
-| **1. Cadrage & prototype** | 4–6 sem. | Règles métier validées (pharmacien, juriste), maquettes, **prototype hors-ligne sur matériel réel** → décision PWA vs Tauri |
-| **2. Développement MVP** | ~24 sem. (12 sprints de 2 sem.) | Recette des 6 familles de tests sur matériel pilote |
-| **3. Pilote** | 8–12 sem. | 2–3 officines de Saint-Louis, double tenue, 4 dernières semaines sans écart inexpliqué |
-| **4. Bascule & V1** | continu | Bascule définitive, lot V1, extension Sénégal |
+| Phase                      | Durée indicative                | Sortie / porte                                                                                                              |
+| -------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **0. Immersion terrain**   | 3–4 sem.                        | 8–10 officines observées, réponses aux questions ouvertes (§20 PRD), inventaire matériel                                    |
+| **1. Cadrage & prototype** | 4–6 sem.                        | Règles métier validées (pharmacien, juriste), maquettes, **prototype hors-ligne sur matériel réel** → décision PWA vs Tauri |
+| **2. Développement MVP**   | ~24 sem. (12 sprints de 2 sem.) | Recette des 6 familles de tests sur matériel pilote                                                                         |
+| **3. Pilote**              | 8–12 sem.                       | 2–3 officines de Saint-Louis, double tenue, 4 dernières semaines sans écart inexpliqué                                      |
+| **4. Bascule & V1**        | continu                         | Bascule définitive, lot V1, extension Sénégal                                                                               |
 
 Le développement de l'infrastructure (Sprint 0–2) peut démarrer pendant la phase 1, car il ne dépend
 pas des règles pharmaceutiques à valider.
@@ -130,21 +130,21 @@ pas des règles pharmaceutiques à valider.
 
 Chaque sprint livre une fonctionnalité démontrable, avec tests automatisés.
 
-| Sprint | Thème | Contenu principal | Epics |
-|---|---|---|---|
-| **S0** | Fondations | Monorepo, CI GitHub Actions, Docker Compose (PG, Redis), conventions, ADR, environnements test / prod séparés | — |
-| **S1** | Journal & multi-tenant | Table `operations` append-only, chaînage de hachages + test d'altération, RLS par officine, tests d'accès croisé en CI | Principes, §14 |
-| **S2** | Identité & sécurité | Comptes nominatifs, mot de passe, PIN, MFA TOTP gérant, sessions révocables (< 60 s), journal des connexions, appareils enregistrés | A-01, A-02, A-12 |
-| **S3** | Groupes & permissions | Groupes, affectations datées, responsable de groupe, rôles modèles, matrice module × action, limites (montant, poste, période), historique des droits | A-03→A-09, B-01→B-06 |
-| **S4** | Catalogue & stock | Produits, code-barres, familles, prix, lots, péremptions, mouvements typés, projection stock par lot, aucune saisie directe de solde | F-01, F-08 |
-| **S5** | Réceptions fournisseurs | Fournisseurs, bons, attendu / reçu, lots, écarts, retours fournisseurs, alertes rupture / péremption | F-02, F-05 |
-| **S6** | Poste de caisse — vente | Écran vente clavier + scanner, FEFO, blocage périmés, panier, multi-paiement, ticket, < 1 s après scan, < 30 s par vente | D-01, D-02, F-03, F-04 |
-| **S7** | Caisse H24 | Postes, sessions de caisse, fonds initial, fonds théorique temps réel, verrouillage auto, réauthentification, sessions simultanées | C-01, C-05→C-07, D-04 |
-| **S8** | Passation & clôture | Passation 2 personnes, comptage par coupure, rapprochement par moyen, écart rattaché au sortant, réserve → anomalie, rapport imprimable, clôture journalière (rapport) | C-02→C-04 |
-| **S9** | Opérations sensibles | Annulation / remboursement par contre-opération, remises, changement de prix, entrées / sorties caisse, double validation, file de validations, interdiction d'auto-validation | E, B-04 |
-| **S10** | Hors-ligne & sync | IndexedDB, file de sync, UUID, idempotence serveur, statuts (local, envoyé, confirmé, rejeté, conflit), conflits visibles (dernier article), PIN hors-ligne | H |
-| **S11** | Tableau de bord & investigation | 9 indicateurs avec formule / période / source, drill-down 3 clics, filtres, recherche, badges non-définitifs, exports PDF / Excel / CSV avec métadonnées, journal d'audit | G, D-03, D-05 |
-| **S12** | Inventaire & durcissement | Inventaire avec gel de zone, écarts motivés, tests de charge, tests de fraude, scénario coupure 8 h, panne électrique, sauvegarde / restauration < 4 h, documentation | F-06, §15, §18 |
+| Sprint  | Thème                           | Contenu principal                                                                                                                                                              | Epics                  |
+| ------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| **S0**  | Fondations                      | Monorepo, CI GitHub Actions, Docker Compose (PG, Redis), conventions, ADR, environnements test / prod séparés                                                                  | —                      |
+| **S1**  | Journal & multi-tenant          | Table `operations` append-only, chaînage de hachages + test d'altération, RLS par officine, tests d'accès croisé en CI                                                         | Principes, §14         |
+| **S2**  | Identité & sécurité             | Comptes nominatifs, mot de passe, PIN, MFA TOTP gérant, sessions révocables (< 60 s), journal des connexions, appareils enregistrés                                            | A-01, A-02, A-12       |
+| **S3**  | Groupes & permissions           | Groupes, affectations datées, responsable de groupe, rôles modèles, matrice module × action, limites (montant, poste, période), historique des droits                          | A-03→A-09, B-01→B-06   |
+| **S4**  | Catalogue & stock               | Produits, code-barres, familles, prix, lots, péremptions, mouvements typés, projection stock par lot, aucune saisie directe de solde                                           | F-01, F-08             |
+| **S5**  | Réceptions fournisseurs         | Fournisseurs, bons, attendu / reçu, lots, écarts, retours fournisseurs, alertes rupture / péremption                                                                           | F-02, F-05             |
+| **S6**  | Poste de caisse — vente         | Écran vente clavier + scanner, FEFO, blocage périmés, panier, multi-paiement, ticket, < 1 s après scan, < 30 s par vente                                                       | D-01, D-02, F-03, F-04 |
+| **S7**  | Caisse H24                      | Postes, sessions de caisse, fonds initial, fonds théorique temps réel, verrouillage auto, réauthentification, sessions simultanées                                             | C-01, C-05→C-07, D-04  |
+| **S8**  | Passation & clôture             | Passation 2 personnes, comptage par coupure, rapprochement par moyen, écart rattaché au sortant, réserve → anomalie, rapport imprimable, clôture journalière (rapport)         | C-02→C-04              |
+| **S9**  | Opérations sensibles            | Annulation / remboursement par contre-opération, remises, changement de prix, entrées / sorties caisse, double validation, file de validations, interdiction d'auto-validation | E, B-04                |
+| **S10** | Hors-ligne & sync               | IndexedDB, file de sync, UUID, idempotence serveur, statuts (local, envoyé, confirmé, rejeté, conflit), conflits visibles (dernier article), PIN hors-ligne                    | H                      |
+| **S11** | Tableau de bord & investigation | 9 indicateurs avec formule / période / source, drill-down 3 clics, filtres, recherche, badges non-définitifs, exports PDF / Excel / CSV avec métadonnées, journal d'audit      | G, D-03, D-05          |
+| **S12** | Inventaire & durcissement       | Inventaire avec gel de zone, écarts motivés, tests de charge, tests de fraude, scénario coupure 8 h, panne électrique, sauvegarde / restauration < 4 h, documentation          | F-06, §15, §18         |
 
 ### Dépendances critiques
 
@@ -157,14 +157,14 @@ Chaque sprint livre une fonctionnalité démontrable, avec tests automatisés.
 
 ## 5. Stratégie de tests (recette PRD §18)
 
-| Famille | Tests automatisés |
-|---|---|
-| Fonctionnels | E2E Playwright : vente multi-paiement, passation avec écart, annulation validée, réception avec lots |
+| Famille                | Tests automatisés                                                                                                                         |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Fonctionnels           | E2E Playwright : vente multi-paiement, passation avec écart, annulation validée, réception avec lots                                      |
 | Fraude & contournement | Appels API sans permission (refus + journalisation), auto-validation, tentative d'UPDATE sur journal ou solde, accès à une autre officine |
-| Concurrence | Dernier article vendu sur 2 postes → conflit visible ; 2 sessions simultanées |
-| Coupure réseau | Simulation 8 h hors-ligne, renvois multiples (1 seule écriture), reconnexion intermittente |
-| Panne électrique | Kill du poste pendant une vente, redémarrage, aucune perte d'opération validée |
-| Restauration | Restauration complète d'une officine depuis sauvegarde chiffrée < 4 h |
+| Concurrence            | Dernier article vendu sur 2 postes → conflit visible ; 2 sessions simultanées                                                             |
+| Coupure réseau         | Simulation 8 h hors-ligne, renvois multiples (1 seule écriture), reconnexion intermittente                                                |
+| Panne électrique       | Kill du poste pendant une vente, redémarrage, aucune perte d'opération validée                                                            |
+| Restauration           | Restauration complète d'une officine depuis sauvegarde chiffrée < 4 h                                                                     |
 
 Tests permanents en CI : isolation multi-tenant, intégrité du chaînage, recalcul des projections
 depuis le journal (le CA recalculé doit égaler le CA affiché).
@@ -185,14 +185,14 @@ depuis le journal (le CA recalculé doit égaler le CA affiché).
 
 ## 7. Risques principaux et parades
 
-| Risque | Parade |
-|---|---|
-| Règles réglementaires codées sans validation | Paramétrage + statut « à valider », validation pharmacien / juriste |
-| PWA insuffisante pour la caisse | Prototype sur matériel réel en phase 1, repli Tauri |
-| Conflits multi-postes | Idempotence, conflits visibles, tests de concurrence |
-| Paiements mobiles non confirmables | Saisie de référence, statut « en attente », rapprochement manuel au MVP |
-| Matériel hétérogène | Liste de compatibilité établie pendant l'immersion |
-| Gonflement du périmètre | Arbitrage par le comité produit, V1 après validation terrain |
+| Risque                                       | Parade                                                                  |
+| -------------------------------------------- | ----------------------------------------------------------------------- |
+| Règles réglementaires codées sans validation | Paramétrage + statut « à valider », validation pharmacien / juriste     |
+| PWA insuffisante pour la caisse              | Prototype sur matériel réel en phase 1, repli Tauri                     |
+| Conflits multi-postes                        | Idempotence, conflits visibles, tests de concurrence                    |
+| Paiements mobiles non confirmables           | Saisie de référence, statut « en attente », rapprochement manuel au MVP |
+| Matériel hétérogène                          | Liste de compatibilité établie pendant l'immersion                      |
+| Gonflement du périmètre                      | Arbitrage par le comité produit, V1 après validation terrain            |
 
 ---
 

@@ -1,0 +1,6 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-pharvo-600: #0f766e;
+  --color-pharvo-700: #115e59;
+}
