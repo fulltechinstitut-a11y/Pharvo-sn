@@ -25,7 +25,7 @@ Supabase fournit un PostgreSQL complet, plus des services optionnels : API REST 
 - **TLS vérifié.** `DATABASE_SSL_CA` pointe vers le certificat d'autorité téléchargé depuis
   Supabase : la connexion est chiffrée et l'identité du serveur est vérifiée. Aucune option ne
   permet de désactiver cette vérification.
-- **Région** : Europe (Paris, `eu-west-3`), la plus proche du Sénégal parmi celles proposées.
+- **Région** : Europe, la plus proche du Sénégal parmi celles proposées (Paris `eu-west-3` de préférence ; le projet de développement `pharvo-dev` est à Francfort, `eu-central-1`).
 - **Migrations** : appliquées par `pnpm db:migrate` depuis un poste de confiance ou la CI de
   déploiement, jamais depuis l'éditeur SQL du tableau de bord.
 

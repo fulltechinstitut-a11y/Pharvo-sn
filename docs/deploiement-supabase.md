@@ -15,7 +15,7 @@ Comptez une quinzaine de minutes.
    - **Name** : `pharvo-dev` (puis `pharvo-pilote` pour le pilote) ;
    - **Database password** : cliquez sur **Generate a password**, puis enregistrez-le dans votre
      gestionnaire de mots de passe ;
-   - **Region** : **Europe — Paris (eu-west-3)**.
+   - **Region** : **Europe — Paris (eu-west-3)** de préférence, sinon une autre région européenne (Francfort…) ;
 3. Dans les options de sécurité du formulaire, **décochez « Enable Data API »** si l'option est
    proposée. Cliquez sur **Create new project** et attendez la fin de la création.
 
@@ -34,7 +34,7 @@ double protection.
 1. Cliquez sur **Connect** (en haut du projet), onglet **Connection string**, type **URI**.
 2. Choisissez **Session pooler** (et non « Direct connection », réservée à IPv6). L'adresse
    ressemble à :
-   `postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-0-eu-west-3.pooler.supabase.com:5432/postgres`
+   `postgresql://postgres.<ref>:[YOUR-PASSWORD]@aws-<n>-<region>.pooler.supabase.com:5432/postgres`
 3. **Project Settings → Database → SSL Configuration** : cliquez sur **Download certificate**.
    Enregistrez le fichier dans le dossier du projet, sous `.local/supabase-ca.crt` (ce dossier
    n'est jamais commité).
@@ -45,7 +45,7 @@ Dans le fichier `.env` à la racine du projet, remplacez la ligne `DATABASE_URL`
 `DATABASE_SSL_CA` :
 
 ```
-DATABASE_URL=postgresql://postgres.<ref>:<mot-de-passe>@aws-0-eu-west-3.pooler.supabase.com:5432/postgres
+DATABASE_URL=postgresql://postgres.<ref>:<mot-de-passe>@aws-<n>-<region>.pooler.supabase.com:5432/postgres
 DATABASE_SSL_CA=C:/Users/<vous>/Claude Code/pharvo plus/.local/supabase-ca.crt
 ```
 
