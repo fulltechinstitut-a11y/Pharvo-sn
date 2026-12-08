@@ -388,15 +388,15 @@ export function Home({
 
   return (
     <div className="grid w-full max-w-4xl gap-6 md:grid-cols-[1fr_20rem]">
-      <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center">
+      <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center sm:p-10">
         <div className="text-5xl">🧾</div>
         <h2 className="mt-4 text-xl font-semibold">Écran de vente</h2>
         <p className="mt-2 max-w-sm text-slate-600">
-          Le scan des produits, le panier et l'encaissement arrivent avec le catalogue (S4) et la
-          vente (S6).
+          Le catalogue et les lots sont prêts (S4). Le scan des produits, le panier et
+          l'encaissement arrivent avec la vente (S6).
         </p>
       </section>
-      <aside className="space-y-4 rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200">
+      <aside className="space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
         <div>
           <div className="text-sm text-slate-500">Session ouverte à {time} (heure de Dakar)</div>
           <div className="text-lg font-semibold">{cashier.fullName}</div>

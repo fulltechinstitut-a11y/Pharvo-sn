@@ -124,3 +124,102 @@ export interface AccessLogRow {
 }
 
 export type { PermissionAction, PermissionGrant, PermissionModule, PermissionScope };
+
+// --- Catalogue et stock (S4, F-01, F-08) ---
+
+export type ExpiryStatus = 'ok' | 'soon' | 'expired';
+
+export interface Family {
+  id: string;
+  name: string;
+  status: 'active' | 'archived';
+  productCount: number;
+}
+
+export interface Regulatory {
+  prescriptionRequired: boolean;
+  list: string | null;
+  notes: string | null;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  presentation: string | null;
+  familyId: string | null;
+  familyName: string | null;
+  salePriceXof: number;
+  minStock: number;
+  regulatory: Regulatory;
+  status: 'active' | 'archived';
+  version: number;
+  barcodes: string[];
+  stock: {
+    total: number;
+    usable: number;
+    expired: number;
+    expiringSoon: number;
+    nearestExpiry: string | null;
+  };
+  alerts: { lowStock: boolean; expiringSoon: boolean; expired: boolean };
+  updatedAt: string;
+}
+
+export interface Lot {
+  id: string;
+  lotNumber: string;
+  expiresOn: string;
+  quantity: number;
+  expiry: ExpiryStatus;
+  purchasePriceXof: number | null;
+  supplierName: string | null;
+  receptionRef: string | null;
+  createdAt: string;
+  createdByName: string;
+}
+
+export interface ProductDetail extends Product {
+  lots: Lot[];
+}
+
+export interface ProductHistoryEntry {
+  at: string;
+  operationId: string;
+  type: string;
+  authorName: string;
+  reason: string | null;
+  detail: Record<string, unknown>;
+}
+
+export interface Movement {
+  id: string;
+  operationId: string;
+  at: string;
+  type: string;
+  quantity: number;
+  productId: string;
+  productName: string;
+  lotId: string;
+  lotNumber: string;
+  expiresOn: string;
+  authorName: string;
+  reason: string | null;
+}
+
+export interface StockOverview {
+  today: string;
+  warningDays: number;
+  activeProducts: number;
+  lowStockProducts: number;
+  expiringLots: number;
+  expiredLots: number;
+  alertLots: {
+    productId: string;
+    productName: string;
+    lotId: string;
+    lotNumber: string;
+    expiresOn: string;
+    quantity: number;
+    expiry: ExpiryStatus;
+  }[];
+}

@@ -72,8 +72,8 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-xl ring-1 ring-slate-200">
-      <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+    <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl ring-1 ring-slate-200 sm:p-8">
+      <h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">{title}</h1>
       {subtitle && <p className="mt-1 text-slate-600">{subtitle}</p>}
       <div className="mt-6 space-y-4">{children}</div>
     </div>

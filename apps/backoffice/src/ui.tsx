@@ -11,6 +11,19 @@ const DAKAR = new Intl.DateTimeFormat('fr-SN', {
 export const formatDate = (iso: string | null | undefined): string =>
   iso ? DAKAR.format(new Date(iso)) : '—';
 
+const XOF = new Intl.NumberFormat('fr-SN', { maximumFractionDigits: 0 });
+
+/** Montant entier en francs CFA (XOF), sans décimales. */
+export const formatXof = (n: number | null | undefined): string =>
+  n === null || n === undefined ? '—' : `${XOF.format(n)} F CFA`;
+
+/** Date calendaire « AAAA-MM-JJ » affichée « JJ/MM/AAAA ». */
+export const formatDay = (day: string | null | undefined): string => {
+  if (!day) return '—';
+  const [y, m, d] = day.slice(0, 10).split('-');
+  return `${d}/${m}/${y}`;
+};
+
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return err instanceof Error ? err.message : 'Erreur inattendue';
@@ -116,10 +129,10 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h1 className="text-2xl font-semibold text-slate-900">{title}</h1>
+        <h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">{title}</h1>
         {subtitle && <p className="mt-1 max-w-2xl text-sm text-slate-600">{subtitle}</p>}
       </div>
-      {actions && <div className="flex gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
@@ -196,20 +209,20 @@ export function Modal({
     <dialog
       ref={ref}
       onClose={onClose}
-      className={`m-auto w-full rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40 ${wide ? 'max-w-3xl' : 'max-w-md'}`}
+      className={`m-auto max-h-[92dvh] w-[calc(100%-1.5rem)] overflow-y-auto rounded-lg p-0 shadow-xl backdrop:bg-slate-900/40 ${wide ? 'max-w-3xl' : 'max-w-md'}`}
     >
-      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
         <h2 className="font-semibold">{title}</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Fermer"
-          className="text-slate-400 hover:text-slate-700"
+          className="-m-2 p-2 text-slate-400 hover:text-slate-700"
         >
           ✕
         </button>
       </div>
-      <div className="space-y-4 p-5">{children}</div>
+      <div className="space-y-4 p-4 sm:p-5">{children}</div>
     </dialog>
   );
 }

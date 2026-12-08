@@ -84,6 +84,47 @@ describe('Back-office App', () => {
     expect(screen.queryByRole('button', { name: 'Nouveau compte' })).toBeNull();
   });
 
+  it('ouvre le catalogue avec les alertes, sans création pour un simple lecteur (S4)', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    sessionStorage.setItem('pharvo.session', 'jeton');
+    window.location.hash = 'catalog';
+    mockApi({
+      '/auth/me': cashier,
+      '/auth/permissions': {
+        isOwner: false,
+        roles: [{ id: 'r1', name: 'Vendeur' }],
+        activeGroups: [],
+        permissions: [{ module: 'stock', action: 'view', scope: 'tenant', limits: {} }],
+      },
+      '/catalog/families': [],
+      '/catalog/products': [
+        {
+          id: 'p1',
+          name: 'Paracétamol 500',
+          presentation: 'Boîte de 16',
+          familyId: null,
+          familyName: null,
+          salePriceXof: 1250,
+          minStock: 10,
+          regulatory: { prescriptionRequired: false, list: null, notes: null },
+          status: 'active',
+          version: 1,
+          barcodes: ['4006381333931'],
+          stock: { total: 4, usable: 4, expired: 0, expiringSoon: 4, nearestExpiry: '2027-01-15' },
+          alerts: { lowStock: true, expiringSoon: true, expired: false },
+          updatedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Catalogue' })).toBeTruthy();
+    expect((await screen.findAllByText('Paracétamol 500')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Stock bas').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1.250 F CFA/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Nouveau produit' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Stock et alertes' })).toBeTruthy();
+  });
+
   it('retourne à la connexion si la session est révoquée', async () => {
     localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
     sessionStorage.setItem('pharvo.session', 'jeton');
