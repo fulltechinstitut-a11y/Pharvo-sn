@@ -1,0 +1,284 @@
+import QRCode from 'qrcode';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError, post, tokenStore } from '../api';
+import { deviceStore } from '../device';
+import type { LoginResult, Me } from '../types';
+import { Button, ErrorBox, Field, inputClass, useAction } from '../ui';
+
+function AuthLayout({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-pharvo-700 to-pharvo-600 p-4">
+      <div className="w-full max-w-sm rounded-xl bg-white p-8 shadow-2xl">
+        <div className="mb-6 flex items-center gap-3">
+          <img src="/logo.png" alt="" className="h-10 w-10 rounded" />
+          <div>
+            <div className="text-lg font-semibold text-pharvo-700">PHARVO</div>
+            <div className="text-xs text-slate-500">Back-office gérant</div>
+          </div>
+        </div>
+        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}
+        <div className="mt-6">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Première ouverture sur ce navigateur : saisir l'identité du poste fournie par le titulaire. */
+export function DeviceSetup({ onDone }: { onDone: () => void }) {
+  const [id, setId] = useState('');
+  const [secret, setSecret] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    deviceStore.set({ id: id.trim(), secret: secret.trim() });
+    onDone();
+  };
+  return (
+    <AuthLayout
+      title="Enregistrer ce poste"
+      subtitle="Seul un poste enregistré par le titulaire peut ouvrir une session. Saisissez une fois l'identifiant et le secret de ce poste."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Identifiant du poste">
+          <input
+            className={inputClass}
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            required
+            autoFocus
+          />
+        </Field>
+        <Field
+          label="Secret du poste"
+          hint="Affiché une seule fois lors de l'enregistrement du poste."
+        >
+          <input
+            className={inputClass}
+            type="password"
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            required
+          />
+        </Field>
+        <Button type="submit" className="w-full" disabled={!id.trim() || !secret.trim()}>
+          Enregistrer le poste
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+const DEVICE_ERRORS = new Set(['device_not_authorized', 'device_revoked']);
+
+export function Login({
+  onLoggedIn,
+  onResetDevice,
+}: {
+  onLoggedIn: () => void;
+  onResetDevice: () => void;
+}) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [deviceProblem, setDeviceProblem] = useState(false);
+  const { busy, error, setError, run } = useAction();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const device = deviceStore.get();
+    if (!device) return onResetDevice();
+    void run(async () => {
+      try {
+        const r = await post<LoginResult>('/auth/login', {
+          deviceId: device.id,
+          deviceSecret: device.secret,
+          login: login.trim(),
+          password,
+        });
+        tokenStore.set(r.token);
+        onLoggedIn();
+      } catch (err) {
+        if (err instanceof ApiError && DEVICE_ERRORS.has(err.code)) setDeviceProblem(true);
+        throw err;
+      }
+    });
+  };
+
+  return (
+    <AuthLayout
+      title="Connexion"
+      subtitle="Chaque action est signée de votre nom : n'utilisez jamais le compte d'un collègue."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Identifiant">
+          <input
+            className={inputClass}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            autoComplete="username"
+            required
+            autoFocus
+          />
+        </Field>
+        <Field label="Mot de passe">
+          <input
+            className={inputClass}
+            type="password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              setError(null);
+            }}
+            autoComplete="current-password"
+            required
+          />
+        </Field>
+        <ErrorBox error={error} />
+        <Button type="submit" className="w-full" disabled={busy}>
+          {busy ? 'Connexion…' : 'Se connecter'}
+        </Button>
+        {deviceProblem && (
+          <Button variant="ghost" className="w-full" onClick={onResetDevice}>
+            Ressaisir l'identité de ce poste
+          </Button>
+        )}
+      </form>
+    </AuthLayout>
+  );
+}
+
+function CodeInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <input
+      className={`${inputClass} text-center font-mono text-2xl tracking-[0.5em]`}
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      maxLength={6}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+      autoFocus
+      aria-label="Code à 6 chiffres"
+    />
+  );
+}
+
+/** Titulaire : première activation de la double authentification (application TOTP). */
+export function MfaEnroll({
+  me,
+  onDone,
+  onLogout,
+}: {
+  me: Me;
+  onDone: () => void;
+  onLogout: () => void;
+}) {
+  const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null);
+  const [code, setCode] = useState('');
+  const { busy, error, run } = useAction();
+  const started = useRef(false);
+
+  useEffect(() => {
+    // Une seule préparation (le mode strict de React rejoue les effets) : un nouvel appel
+    // remplacerait la clé côté serveur et le QR code affiché deviendrait faux.
+    if (started.current) return;
+    started.current = true;
+    void run(async () => {
+      const s = await post<{ secret: string; otpauthUri: string }>('/auth/mfa/setup');
+      setSetup({
+        secret: s.secret,
+        qr: await QRCode.toDataURL(s.otpauthUri, { margin: 1, width: 200 }),
+      });
+    });
+  }, []);
+
+  return (
+    <AuthLayout
+      title="Activer la double authentification"
+      subtitle={`${me.fullName}, en tant que titulaire, un code de votre téléphone vous sera demandé à chaque connexion.`}
+    >
+      <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-slate-700">
+        <li>
+          Installez Google Authenticator, Microsoft Authenticator ou une application équivalente.
+        </li>
+        <li>Scannez ce code avec l'application.</li>
+        <li>Saisissez le code à 6 chiffres qu'elle affiche.</li>
+      </ol>
+      {setup ? (
+        <div className="mb-4 flex flex-col items-center gap-2">
+          <img src={setup.qr} alt="QR code d'enrôlement" className="h-48 w-48" />
+          <details className="text-xs text-slate-500">
+            <summary className="cursor-pointer">Saisie manuelle de la clé</summary>
+            <code className="mt-1 block break-all rounded bg-slate-100 p-2">{setup.secret}</code>
+          </details>
+        </div>
+      ) : (
+        !error && <p className="mb-4 text-sm text-slate-500">Préparation…</p>
+      )}
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await post('/auth/mfa/activate', { code });
+            onDone();
+          });
+        }}
+      >
+        <CodeInput value={code} onChange={setCode} />
+        <ErrorBox error={error} />
+        <Button type="submit" className="w-full" disabled={busy || code.length !== 6 || !setup}>
+          Activer
+        </Button>
+        <Button variant="ghost" className="w-full" onClick={onLogout}>
+          Se déconnecter
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+export function MfaVerify({
+  me,
+  onDone,
+  onLogout,
+}: {
+  me: Me;
+  onDone: () => void;
+  onLogout: () => void;
+}) {
+  const [code, setCode] = useState('');
+  const { busy, error, run } = useAction();
+  return (
+    <AuthLayout
+      title="Code de vérification"
+      subtitle={`${me.fullName}, saisissez le code affiché par votre application d'authentification.`}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            await post('/auth/mfa/verify', { code });
+            onDone();
+          });
+        }}
+      >
+        <CodeInput value={code} onChange={setCode} />
+        <ErrorBox error={error} />
+        <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>
+          Vérifier
+        </Button>
+        <Button variant="ghost" className="w-full" onClick={onLogout}>
+          Se déconnecter
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}
