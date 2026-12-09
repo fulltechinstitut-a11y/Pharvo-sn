@@ -11,7 +11,7 @@ import {
   type SaleInput,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
-import { PermissionsService } from '../access/permissions.service';
+import { now, PermissionsService } from '../access/permissions.service';
 import {
   ApprovalRequiredError,
   ConflictError,
@@ -259,7 +259,7 @@ export class SalesService {
     auth: AuthContext,
     input: SaleInput,
   ): Promise<Outcome<string>> {
-    const at = new Date();
+    const at = now();
     if (await this.canValidate(client, auth, auth.userId, auth.isOwner, at)) {
       return { ok: true, value: auth.userId };
     }
