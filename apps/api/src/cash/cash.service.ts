@@ -8,6 +8,7 @@ import {
   type CloseCashSessionInput,
   type OpenCashSessionInput,
   type PaymentMethod,
+  type SettlementMethod,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { ConflictError, NotFoundError } from '../common/errors';
@@ -21,6 +22,8 @@ export interface CashTotals {
   salesTotalXof: number;
   /** Encaissements par moyen de paiement (espèces : part en espèces, monnaie déduite). */
   byMethod: Record<PaymentMethod, number>;
+  /** Remboursements de crédit client encaissés dans la session (ADR-0012). */
+  repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
   /** Fonds théorique espèces, recalculé à chaque lecture. */
   expectedCashXof: number;
 }
@@ -428,7 +431,11 @@ export class CashService {
       .map((r) => {
         const t = totals.get(r.id)!;
         const float = Number(r.opening_float_xof);
-        const expectedNow = expectedCash({ openingFloatXof: float, cashSalesXof: t.byMethod.cash });
+        const expectedNow = expectedCash({
+          openingFloatXof: float,
+          cashSalesXof: t.byMethod.cash,
+          creditRepaymentsCashXof: t.repayments.byMethod.cash,
+        });
         const closingExpected =
           r.closing_expected_xof === null ? null : Number(r.closing_expected_xof);
         const counted = r.closing_counted_xof === null ? null : Number(r.closing_counted_xof);
@@ -464,7 +471,18 @@ export class CashService {
     const empty = () => ({
       saleCount: 0,
       salesTotalXof: 0,
-      byMethod: { cash: 0, wave: 0, orange_money: 0, card: 0 } as Record<PaymentMethod, number>,
+      byMethod: { cash: 0, wave: 0, orange_money: 0, card: 0, credit: 0 } as Record<
+        PaymentMethod,
+        number
+      >,
+      repayments: {
+        count: 0,
+        totalXof: 0,
+        byMethod: { cash: 0, wave: 0, orange_money: 0, card: 0 } as Record<
+          SettlementMethod,
+          number
+        >,
+      },
     });
     const out = new Map(ids.map((id) => [id, empty()]));
     const { rows: sales } = await client.query<{ id: string; n: string; total: string }>(
@@ -489,6 +507,24 @@ export class CashService {
       [ids],
     );
     for (const r of pays) out.get(r.id)!.byMethod[r.method] = Number(r.amount);
+    const { rows: repaid } = await client.query<{
+      id: string;
+      method: SettlementMethod;
+      n: string;
+      amount: string;
+    }>(
+      `SELECT cash_session_id AS id, method, count(*) AS n, sum(amount_xof) AS amount
+       FROM customer_credit_entries
+       WHERE kind = 'repayment' AND cash_session_id = ANY($1::uuid[])
+       GROUP BY cash_session_id, method`,
+      [ids],
+    );
+    for (const r of repaid) {
+      const t = out.get(r.id)!.repayments;
+      t.count += Number(r.n);
+      t.totalXof += Number(r.amount);
+      t.byMethod[r.method] = Number(r.amount);
+    }
     return out;
   }
 }

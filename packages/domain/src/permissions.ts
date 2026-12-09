@@ -9,6 +9,7 @@ export const MODULES = [
   'users_groups',
   'roles_permissions',
   'sales',
+  'customers',
   'cash_session',
   'handover',
   'cancellation',
@@ -25,6 +26,7 @@ export const MODULE_LABELS: Record<PermissionModule, string> = {
   users_groups: 'Utilisateurs et groupes',
   roles_permissions: 'Rôles et permissions',
   sales: 'Vente',
+  customers: 'Clients et crédit',
   cash_session: 'Session de caisse',
   handover: 'Passation',
   cancellation: 'Annulation / remboursement',
@@ -231,6 +233,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'Vente, validation des médicaments sur ordonnance, contrôle des sessions et du stock ; validations sur délégation.',
     grants: [
       ...g('sales', ['view', 'create', 'validate']),
+      ...g('customers', ['view', 'create', 'validate']),
       ...g('cash_session', ['view']),
       ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['view']),
@@ -241,6 +244,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     delegable: [
       { module: 'users_groups', action: 'view' },
       { module: 'roles_permissions', action: 'view' },
+      { module: 'customers', action: 'configure' },
       { module: 'cash_session', action: 'validate' },
       { module: 'handover', action: 'validate' },
       { module: 'cancellation', action: 'validate' },
@@ -258,6 +262,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     grants: [
       ...g('users_groups', ['view'], 'team'),
       ...g('sales', ['view', 'create']),
+      ...g('customers', ['view', 'create']),
       ...g('cash_session', ['view']),
       ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['create']),
@@ -265,6 +270,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       ...g('reports', ['view'], 'team'),
     ],
     delegable: [
+      { module: 'customers', action: 'validate' },
       { module: 'cash_session', action: 'validate' },
       { module: 'handover', action: 'validate' },
       { module: 'cancellation', action: 'validate' },
@@ -279,6 +285,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     grants: [
       ...g('sales', ['create']),
       ...g('sales', ['view'], 'own'),
+      ...g('customers', ['view', 'create']),
       ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['create']),
       ...g('cancellation', ['cancel']),

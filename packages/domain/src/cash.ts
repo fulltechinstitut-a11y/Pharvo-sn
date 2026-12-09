@@ -112,6 +112,8 @@ export interface CashMovements {
   openingFloatXof: number;
   /** Part en espèces des ventes (la monnaie rendue n'est pas comptée : elle ressort aussitôt). */
   cashSalesXof: number;
+  /** Remboursements de crédit client reçus en espèces (ADR-0012). */
+  creditRepaymentsCashXof?: number;
   /** Entrées / sorties autorisées, remboursements et dépôts : opérations du sprint S9. */
   authorizedInXof?: number;
   cashRefundsXof?: number;
@@ -128,6 +130,7 @@ export function expectedCash(m: CashMovements): number {
   return (
     m.openingFloatXof +
     m.cashSalesXof +
+    (m.creditRepaymentsCashXof ?? 0) +
     (m.authorizedInXof ?? 0) -
     (m.cashRefundsXof ?? 0) -
     (m.authorizedOutXof ?? 0) -
