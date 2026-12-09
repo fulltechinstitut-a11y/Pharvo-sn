@@ -5,6 +5,7 @@
 import 'reflect-metadata';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
+import { ACTIONS, MODULES } from '@pharvo/domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PermissionsService } from '../src/access/permissions.service';
 import { AppModule } from '../src/app.module';
@@ -136,7 +137,7 @@ describe.skipIf(!hasDb)('groupes, rôles et permissions (PostgreSQL)', () => {
     it('le titulaire dispose de tous les droits', async () => {
       const r = await call('GET', '/auth/permissions', undefined, owner);
       expect(r.body.isOwner).toBe(true);
-      expect((r.body.permissions as unknown[]).length).toBe(12 * 6);
+      expect((r.body.permissions as unknown[]).length).toBe(MODULES.length * ACTIONS.length);
     });
   });
 
