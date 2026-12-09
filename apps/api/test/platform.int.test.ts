@@ -109,6 +109,10 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
     const setup = await call('POST', '/platform/auth/mfa/setup', undefined, admin);
     const secret = setup.body.secret as string;
     mfaSecret = secret;
+    // Même code QR si l'on redemande avant activation (session expirée, rechargement…).
+    expect((await call('POST', '/platform/auth/mfa/setup', undefined, admin)).body.secret).toBe(
+      secret,
+    );
     expect(
       (await call('POST', '/platform/auth/mfa/verify', { code: currentTotp(secret) }, admin))
         .status,

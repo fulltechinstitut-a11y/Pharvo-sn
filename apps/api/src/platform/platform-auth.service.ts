@@ -20,7 +20,8 @@ import { LOCK_DURATION_MS, MAX_FAILED_ATTEMPTS, type RequestMeta } from '../iden
 
 export const PLATFORM_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 export const PLATFORM_IDLE_MS = 30 * 60 * 1000;
-const PENDING_TTL_MS = 10 * 60 * 1000;
+/** Délai pour saisir le code après le mot de passe (installation de l'application comprise). */
+const PENDING_TTL_MS = 30 * 60 * 1000;
 
 export interface PlatformAuthContext {
   adminId: string;
@@ -215,13 +216,18 @@ export class PlatformAuthService {
   /** Première connexion : génère le secret à enregistrer dans l'application d'authentification. */
   async setupMfa(auth: PlatformAuthContext): Promise<{ secret: string; uri: string }> {
     if (auth.mfaEnrolled) throw new ConflictError('Double authentification déjà activée');
-    const secret = newTotpSecret();
-    await this.db.withPlatform((client) =>
-      client.query('UPDATE platform_admins SET mfa_secret_enc = $2 WHERE id = $1', [
+    // Tant que la double authentification n'est pas activée, le même secret est réaffiché :
+    // un code QR déjà scanné reste valable si la session expire avant la validation.
+    const secret = await this.db.withPlatform(async (client) => {
+      const admin = (await this.byId(client, auth.adminId))!;
+      if (admin.mfa_secret_enc) return decryptSecret(admin.mfa_secret_enc);
+      const fresh = newTotpSecret();
+      await client.query('UPDATE platform_admins SET mfa_secret_enc = $2 WHERE id = $1', [
         auth.adminId,
-        encryptSecret(secret),
-      ]),
-    );
+        encryptSecret(fresh),
+      ]);
+      return fresh;
+    });
     return { secret, uri: totpUri(secret, `PHARVO admin (${auth.email})`) };
   }
 
