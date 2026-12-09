@@ -1,19 +1,116 @@
+import { useCallback, useEffect, useState } from 'react';
+import { setUnauthorizedHandler, tokenStore } from './api';
+import { closeSession, LOCK_AFTER_MS, type Cashier } from './cashier';
+import { deviceStore } from './device';
+import { DeviceSetup, Home, Locked, Login, MfaStep } from './screens';
 import { StatusBar } from './StatusBar';
+import { Button } from './ui';
 
-export function App() {
+type Phase =
+  | { name: 'setup' }
+  | { name: 'login' }
+  | { name: 'mfa'; cashier: Cashier }
+  | { name: 'open'; cashier: Cashier }
+  | { name: 'locked'; cashier: Cashier };
+
+export function App({ lockAfterMs = LOCK_AFTER_MS }: { lockAfterMs?: number }) {
+  const [phase, setPhase] = useState<Phase>(() =>
+    deviceStore.get() ? { name: 'login' } : { name: 'setup' },
+  );
+
+  useEffect(() => {
+    // Au rechargement, on repart d'un écran de connexion : la session précédente est fermée.
+    void closeSession();
+  }, []);
+
+  const lock = useCallback(async (cashier: Cashier) => {
+    await closeSession();
+    setPhase({ name: 'locked', cashier });
+  }, []);
+
+  const switchCashier = useCallback(async () => {
+    await closeSession();
+    setPhase({ name: 'login' });
+  }, []);
+
+  useEffect(() => {
+    // Session révoquée (compte suspendu, poste retiré) : retour immédiat à la connexion.
+    setUnauthorizedHandler(() => {
+      tokenStore.clear();
+      setPhase({ name: 'login' });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const opened = (cashier: Cashier, mfaRequired: boolean) =>
+    setPhase(mfaRequired ? { name: 'mfa', cashier } : { name: 'open', cashier });
+
+  const cashier = phase.name === 'open' || phase.name === 'locked' ? phase.cashier : null;
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
       <header className="flex items-center gap-3 bg-pharvo-700 px-4 py-2 text-white">
         <img src="/logo.png" alt="" className="h-8 w-8 rounded" />
         <span className="font-semibold">PHARVO · Poste de caisse</span>
-        <span className="ml-auto text-sm opacity-80">Aucune session ouverte</span>
+        <span className="ml-auto text-sm">
+          {phase.name === 'open' ? (
+            <>
+              Caissier : <strong>{phase.cashier.fullName}</strong>
+            </>
+          ) : phase.name === 'locked' ? (
+            'Poste verrouillé'
+          ) : (
+            <span className="opacity-80">Aucune session ouverte</span>
+          )}
+        </span>
+        {phase.name === 'open' && (
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="py-1.5 text-sm"
+              onClick={() => void lock(phase.cashier)}
+            >
+              Verrouiller
+            </Button>
+            <Button
+              variant="secondary"
+              className="py-1.5 text-sm"
+              onClick={() => void switchCashier()}
+            >
+              Changer de caissier
+            </Button>
+          </div>
+        )}
       </header>
       <StatusBar />
-      <main className="grid flex-1 place-items-center p-8 text-center">
-        <p className="max-w-md text-lg">
-          Sprint S0 : squelette du poste de caisse. La vente, les sessions et la passation arrivent
-          aux sprints S6 à S8.
-        </p>
+      <main className="grid flex-1 place-items-center p-6">
+        {phase.name === 'setup' && <DeviceSetup onDone={() => setPhase({ name: 'login' })} />}
+        {phase.name === 'login' && (
+          <Login
+            onOpened={opened}
+            onResetDevice={() => {
+              deviceStore.clear();
+              setPhase({ name: 'setup' });
+            }}
+          />
+        )}
+        {phase.name === 'mfa' && (
+          <MfaStep
+            cashier={phase.cashier}
+            onDone={() => setPhase({ name: 'open', cashier: phase.cashier })}
+            onCancel={() => void switchCashier()}
+          />
+        )}
+        {phase.name === 'open' && cashier && (
+          <Home cashier={cashier} lockAfterMs={lockAfterMs} onLock={() => void lock(cashier)} />
+        )}
+        {phase.name === 'locked' && (
+          <Locked
+            cashier={phase.cashier}
+            onUnlocked={opened}
+            onSwitch={() => void switchCashier()}
+          />
+        )}
       </main>
     </div>
   );

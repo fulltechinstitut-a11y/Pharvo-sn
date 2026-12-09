@@ -4,3 +4,8 @@
   --color-pharvo-600: #0f766e;
   --color-pharvo-700: #115e59;
 }
+
+@theme {
+  --color-pharvo-50: #f0fdfa;
+  --color-pharvo-200: #99f6e4;
+}
