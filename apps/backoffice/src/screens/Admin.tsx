@@ -449,20 +449,20 @@ function Signups() {
           Aucune demande.
         </p>
       )}
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {data?.map((s) => (
           <Card key={s.id} className="space-y-2 p-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="font-semibold">{s.pharmacyName}</div>
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+              <div className="min-w-0">
+                <div className="font-semibold break-words">{s.pharmacyName}</div>
                 <div className="text-sm text-slate-500">
                   {s.city}
                   {s.address ? ` · ${s.address}` : ''}
                 </div>
               </div>
-              {SIGNUP_BADGE[s.status]}
+              <div className="shrink-0">{SIGNUP_BADGE[s.status]}</div>
             </div>
-            <dl className="grid grid-cols-[7rem_1fr] gap-x-2 gap-y-1 text-sm">
+            <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2 [&>dd]:break-words gap-y-1 text-sm">
               <dt className="text-slate-500">Titulaire</dt>
               <dd>{s.ownerFullName}</dd>
               <dt className="text-slate-500">Téléphone</dt>
@@ -640,19 +640,19 @@ function Tenants() {
         subtitle="À la fin de l’essai ou d’une période payée, l’accès de l’officine est bloqué jusqu’à l’enregistrement d’un paiement. Paiement en ligne : pas encore disponible ; les paiements reçus se saisissent ici."
       />
       <ErrorBox error={error} />
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {data?.map((t) => (
           <Card key={t.id} className="space-y-2 p-4">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
               <div className="min-w-0">
-                <div className="truncate font-semibold">{t.name}</div>
+                <div className="font-semibold break-words">{t.name}</div>
                 <div className="text-sm text-slate-500">
                   {t.ownerName ?? '—'} {t.ownerLogin ? `(${t.ownerLogin})` : ''}
                 </div>
               </div>
-              {accessBadge(t)}
+              <div className="shrink-0">{accessBadge(t)}</div>
             </div>
-            <dl className="grid grid-cols-[8rem_1fr] gap-x-2 gap-y-1 text-sm">
+            <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-2 [&>dd]:break-words gap-y-1 text-sm">
               {t.subscription && (
                 <>
                   <dt className="text-slate-500">Forfait</dt>
