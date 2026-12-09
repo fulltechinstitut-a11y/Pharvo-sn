@@ -4,14 +4,130 @@ import {
   type PermissionAction,
   type PermissionModule,
 } from '@pharvo/domain';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, get, post } from './api';
 import { openSession, recentCashiers, type Cashier } from './cashier';
 import { deviceStore } from './device';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
 
-/** Première ouverture : identité du poste de caisse, fournie par le titulaire. */
+/**
+ * Première ouverture : le titulaire ajoute ce poste de caisse avec SON identifiant, son mot de
+ * passe et son code à 6 chiffres. Les codes d'un poste préparé à l'avance restent possibles.
+ */
 export function DeviceSetup({ onDone }: { onDone: () => void }) {
+  const [withCodes, setWithCodes] = useState(false);
+  return withCodes ? (
+    <DeviceCodesForm onDone={onDone} onBack={() => setWithCodes(false)} />
+  ) : (
+    <OwnerEnrollForm onDone={onDone} onUseCodes={() => setWithCodes(true)} />
+  );
+}
+
+function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCodes: () => void }) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('Caisse 1');
+  const { busy, error, run } = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const r = await post<{ device: { id: string }; secret: string }>('/auth/enroll-device', {
+        login: login.trim(),
+        password,
+        code,
+        deviceName: name.trim(),
+        kind: 'pos',
+      });
+      deviceStore.set({ id: r.device.id, secret: r.secret });
+      onDone();
+    });
+  };
+  const field = (label: string, input: ReactNode, hint?: string) => (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
+      {input}
+      {hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
+    </label>
+  );
+  return (
+    <Panel
+      title="Ajouter ce poste de caisse"
+      subtitle="À faire une seule fois. Le titulaire se connecte avec SON identifiant : la caisse est alors ajoutée à la pharmacie. Ensuite, chaque caissier se connecte avec son propre identifiant."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {field(
+          'Identifiant du titulaire',
+          <input
+            className={inputClass}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            placeholder="ex. fatou.sarr"
+            autoCapitalize="none"
+            autoComplete="username"
+            required
+            autoFocus
+          />,
+        )}
+        {field(
+          'Mot de passe',
+          <input
+            className={inputClass}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Votre mot de passe"
+            autoComplete="current-password"
+            required
+          />,
+        )}
+        {field(
+          'Code à 6 chiffres',
+          <input
+            className={`${inputClass} font-mono tracking-[0.3em]`}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/D/g, ''))}
+            placeholder="123456"
+            required
+          />,
+          "Affiché dans votre application d'authentification.",
+        )}
+        {field(
+          'Nom de cette caisse',
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="ex. Caisse 1"
+            required
+          />,
+        )}
+        <ErrorBox error={error} />
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={
+            busy || !login.trim() || !password || code.length !== 6 || name.trim().length < 2
+          }
+        >
+          {busy ? 'Ajout en cours…' : 'Ajouter ce poste de caisse'}
+        </Button>
+        <button
+          type="button"
+          onClick={onUseCodes}
+          className="text-xs font-medium text-pharvo-700 underline"
+        >
+          J'ai reçu les codes d'un poste préparé à l'avance
+        </button>
+      </form>
+    </Panel>
+  );
+}
+
+function DeviceCodesForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
   const [id, setId] = useState('');
   const [secret, setSecret] = useState('');
   const submit = (e: FormEvent) => {
@@ -21,7 +137,7 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
   };
   return (
     <Panel
-      title="Enregistrer ce poste de caisse"
+      title="Saisir les codes du poste de caisse"
       subtitle="Le titulaire enregistre le poste dans le back-office (menu Postes, type « Poste de caisse ») et vous communique son identifiant et son secret. Ce ne sont ni un nom ni un e-mail, mais deux codes, à saisir une seule fois."
     >
       <form onSubmit={submit} className="space-y-4">
@@ -55,6 +171,13 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
         <Button type="submit" className="w-full" disabled={!id.trim() || !secret.trim()}>
           Enregistrer le poste
         </Button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs font-medium text-pharvo-700 underline"
+        >
+          ← Ajouter plutôt avec le compte du titulaire
+        </button>
       </form>
     </Panel>
   );

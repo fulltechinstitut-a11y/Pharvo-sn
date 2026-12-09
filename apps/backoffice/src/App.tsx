@@ -35,7 +35,15 @@ export function App() {
   const [hasDevice, setHasDevice] = useState(() => deviceStore.get() !== null);
   const { state, reload, logout } = useAuth();
 
-  if (!hasDevice) return <DeviceSetup onDone={() => setHasDevice(true)} />;
+  if (!hasDevice)
+    return (
+      <DeviceSetup
+        onDone={() => {
+          setHasDevice(true);
+          void reload();
+        }}
+      />
+    );
   if (state.status === 'loading') return <div className="p-8 text-slate-500">Chargement…</div>;
   if (state.status === 'anonymous')
     return (

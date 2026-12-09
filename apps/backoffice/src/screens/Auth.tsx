@@ -32,8 +32,134 @@ function AuthLayout({
   );
 }
 
-/** Première ouverture sur ce navigateur : saisir l'identité du poste fournie par le titulaire. */
+/** Nom proposé pour l'appareil, d'après le navigateur (modifiable). */
+export function guessDeviceName(ua = navigator.userAgent): string {
+  if (/iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'Tablette';
+  if (/Mobi|iPhone|Android/i.test(ua)) return 'Téléphone';
+  return 'Ordinateur';
+}
+
+/**
+ * Première ouverture sur cet appareil. Le titulaire l'ajoute avec SON identifiant, son mot de
+ * passe et le code à 6 chiffres de son application : pas de code de poste à recopier. Les codes
+ * du poste restent possibles (lien en bas) pour les postes préparés à l'avance.
+ */
 export function DeviceSetup({ onDone }: { onDone: () => void }) {
+  const [withCodes, setWithCodes] = useState(false);
+  return withCodes ? (
+    <DeviceCodesForm onDone={onDone} onBack={() => setWithCodes(false)} />
+  ) : (
+    <OwnerEnrollForm onDone={onDone} onUseCodes={() => setWithCodes(true)} />
+  );
+}
+
+function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCodes: () => void }) {
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState(() => guessDeviceName());
+  const { busy, error, run } = useAction();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const r = await post<{
+        device: { id: string };
+        secret: string;
+        session: LoginResult | null;
+      }>('/auth/enroll-device', {
+        login: login.trim(),
+        password,
+        code,
+        deviceName: name.trim(),
+        kind: 'backoffice',
+      });
+      deviceStore.set({ id: r.device.id, secret: r.secret });
+      if (r.session) tokenStore.set(r.session.token);
+      onDone();
+    });
+  };
+
+  return (
+    <AuthLayout
+      title="Ajouter cet appareil"
+      subtitle="Première ouverture sur ce téléphone, cette tablette ou cet ordinateur. Le titulaire se connecte une fois avec SON identifiant : l'appareil est alors ajouté à la pharmacie."
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Identifiant du titulaire">
+          <input
+            className={inputClass}
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+            placeholder="ex. fatou.sarr"
+            autoCapitalize="none"
+            autoComplete="username"
+            required
+            autoFocus
+          />
+        </Field>
+        <Field label="Mot de passe">
+          <input
+            className={inputClass}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Votre mot de passe"
+            autoComplete="current-password"
+            required
+          />
+        </Field>
+        <Field
+          label="Code à 6 chiffres"
+          hint="Affiché dans votre application d'authentification (Google Authenticator…)."
+        >
+          <input
+            className={`${inputClass} font-mono tracking-[0.3em]`}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            placeholder="123456"
+            required
+          />
+        </Field>
+        <Field label="Nom de cet appareil" hint="Pour le reconnaître dans le menu « Postes ».">
+          <input
+            className={inputClass}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="ex. Téléphone de Fatou"
+            required
+          />
+        </Field>
+        <ErrorBox error={error} />
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={
+            busy || !login.trim() || !password || code.length !== 6 || name.trim().length < 2
+          }
+        >
+          {busy ? 'Ajout en cours…' : 'Ajouter cet appareil et me connecter'}
+        </Button>
+        <p className="text-xs text-slate-500">
+          Vous êtes employé ? Demandez au titulaire de faire cette étape une fois sur cet appareil.
+          Ensuite, chacun se connecte avec son propre identifiant.
+        </p>
+        <button
+          type="button"
+          onClick={onUseCodes}
+          className="text-xs font-medium text-pharvo-700 underline"
+        >
+          J'ai reçu les codes d'un poste préparé à l'avance
+        </button>
+      </form>
+    </AuthLayout>
+  );
+}
+
+function DeviceCodesForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
   const [id, setId] = useState('');
   const [secret, setSecret] = useState('');
   const submit = (e: FormEvent) => {
@@ -43,8 +169,8 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
   };
   return (
     <AuthLayout
-      title="Enregistrer ce poste"
-      subtitle="À faire une seule fois sur cet appareil. Ce ne sont ni votre nom ni votre e-mail : ce sont deux codes que le titulaire obtient en enregistrant l'appareil (menu « Postes »)."
+      title="Saisir les codes du poste"
+      subtitle="Ce ne sont ni votre nom ni votre e-mail : ce sont deux codes affichés au titulaire quand il prépare un poste dans le menu « Postes »."
     >
       <form onSubmit={submit} className="space-y-4">
         <Field
@@ -79,6 +205,13 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
         <Button type="submit" className="w-full" disabled={!id.trim() || !secret.trim()}>
           Enregistrer le poste
         </Button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-xs font-medium text-pharvo-700 underline"
+        >
+          ← Ajouter plutôt avec le compte du titulaire
+        </button>
       </form>
     </AuthLayout>
   );

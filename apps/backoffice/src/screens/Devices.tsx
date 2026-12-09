@@ -33,20 +33,54 @@ export function DevicesScreen() {
   return (
     <>
       <PageHeader
-        title="Postes"
-        subtitle="Seuls les postes enregistrés peuvent ouvrir une session. Retirer un poste coupe immédiatement toutes ses sessions."
+        title="Postes (appareils)"
+        subtitle="Les téléphones, tablettes et ordinateurs autorisés à ouvrir PHARVO. Retirer un appareil coupe immédiatement toutes ses sessions."
         actions={
-          me.isOwner && <Button onClick={() => setRegistering(true)}>Enregistrer un poste</Button>
+          me.isOwner && (
+            <Button variant="secondary" onClick={() => setRegistering(true)}>
+              Préparer un poste à l'avance
+            </Button>
+          )
         }
       />
+      <Notice>
+        <strong>Ajouter un appareil, c'est simple :</strong> ouvrez PHARVO sur le nouveau téléphone,
+        la nouvelle tablette ou le nouvel ordinateur, puis le titulaire saisit son identifiant, son
+        mot de passe et son code à 6 chiffres. L'appareil apparaît ensuite dans cette liste.
+      </Notice>
       <ErrorBox error={devices.error} />
-      <Card>
+      <div className="mt-4 space-y-2 md:hidden">
+        {(devices.data ?? []).map((d) => (
+          <Card key={d.id} className={`p-3 text-sm ${d.status === 'revoked' ? 'opacity-60' : ''}`}>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-medium">
+                  {d.name}{' '}
+                  {d.id === current && (
+                    <span className="text-xs text-slate-400">(cet appareil)</span>
+                  )}
+                </div>
+                <div className="text-xs text-slate-500">
+                  {KIND[d.kind]} · {formatDate(d.createdAt)}
+                </div>
+              </div>
+              {d.status === 'active' ? <Badge tone="green">Actif</Badge> : <Badge>Retiré</Badge>}
+            </div>
+            {me.isOwner && d.status === 'active' && d.id !== current && (
+              <Button variant="ghost" className="mt-2" onClick={() => setRevoking(d)}>
+                Retirer
+              </Button>
+            )}
+          </Card>
+        ))}
+      </div>
+      <Card className="mt-4 hidden md:block">
         <Table head={['Nom', 'Type', 'Statut', 'Enregistré le', '']}>
           {(devices.data ?? []).map((d) => (
             <tr key={d.id} className={d.status === 'revoked' ? 'text-slate-400' : ''}>
               <td className="px-4 py-3 font-medium">
                 {d.name}{' '}
-                {d.id === current && <span className="text-xs text-slate-400">(ce poste)</span>}
+                {d.id === current && <span className="text-xs text-slate-400">(cet appareil)</span>}
                 <div className="font-mono text-[11px] text-slate-400">{d.id}</div>
               </td>
               <td className="px-4 py-3">{KIND[d.kind]}</td>
@@ -119,7 +153,11 @@ function RegisterModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Enregistrer un poste" onClose={onClose}>
+    <Modal title="Préparer un poste à l'avance" onClose={onClose}>
+      <p className="text-sm text-slate-600">
+        Utile seulement si vous ne pouvez pas être devant l'appareil : PHARVO affiche deux codes à
+        saisir sur le poste. Sinon, ouvrez simplement PHARVO sur l'appareil et connectez-vous.
+      </p>
       <Field label="Nom" hint="Ex. : Caisse 1, Comptoir ordonnances, Bureau du titulaire">
         <input
           className={inputClass}

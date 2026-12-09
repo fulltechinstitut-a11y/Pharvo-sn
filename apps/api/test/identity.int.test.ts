@@ -312,6 +312,56 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
     });
   });
 
+  describe('ajout d’un appareil avec le compte du titulaire', () => {
+    const enroll = (body: Record<string, unknown>) =>
+      call('POST', '/auth/enroll-device', {
+        login: 'awa.diop',
+        password: a.owner.temporaryPassword,
+        deviceName: 'Téléphone du titulaire',
+        kind: 'backoffice',
+        ...body,
+      });
+
+    it('refuse un mauvais code ou un mauvais mot de passe, sans rien créer', async () => {
+      const before = (await call('GET', '/devices', undefined, ownerToken)).body.length;
+      expect((await enroll({ code: '000000' })).body.code).toBe('invalid_mfa_code');
+      const badPassword = await enroll({ password: 'Mauvais2026x', code: nextTotp(ownerSecret) });
+      expect(badPassword.status).toBe(401);
+      expect(badPassword.body.code).toBe('invalid_credentials');
+      expect((await call('GET', '/devices', undefined, ownerToken)).body.length).toBe(before);
+    });
+
+    it('ajoute l’appareil et ouvre directement la session du titulaire', async () => {
+      const r = await enroll({ code: nextTotp(ownerSecret) });
+      expect(r.status).toBe(200);
+      const session = r.body.session as { token: string; mfa: string };
+      expect(session.mfa).toBe('none');
+      expect((await call('GET', '/users', undefined, session.token)).status).toBe(200);
+      const device = { id: (r.body.device as { id: string }).id, secret: r.body.secret as string };
+      const again = await login(device, 'awa.diop', a.owner.temporaryPassword);
+      expect(again.status).toBe(200);
+      const events = (await accessLog.list(a.tenantId, 50)).map((e) => e.event);
+      expect(events).toContain('device.enrolled');
+    });
+
+    it('un poste de caisse ajouté ainsi n’ouvre pas de session', async () => {
+      const r = await enroll({ code: nextTotp(ownerSecret), kind: 'pos', deviceName: 'Caisse 2' });
+      expect(r.status).toBe(200);
+      expect(r.body.session).toBeNull();
+    });
+
+    it('un employé ne peut pas ajouter d’appareil', async () => {
+      const r = await call('POST', '/auth/enroll-device', {
+        login: 'moussa.fall',
+        password: 'Caisse2026x',
+        code: '123456',
+        deviceName: 'Mon téléphone',
+        kind: 'backoffice',
+      });
+      expect(r.status).toBe(401);
+    });
+  });
+
   describe('protection contre la force brute', () => {
     it('verrouille le compte après 5 échecs et journalise chaque tentative', async () => {
       await call(

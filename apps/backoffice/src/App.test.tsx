@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 
@@ -40,10 +40,51 @@ describe('Back-office App', () => {
     vi.unstubAllGlobals();
   });
 
-  it('demande l’identité du poste à la première ouverture', () => {
+  it('à la première ouverture, le titulaire ajoute l’appareil avec son propre identifiant', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('/auth/enroll-device'))
+        return new Response(
+          JSON.stringify({
+            device: { id: DEVICE.id },
+            secret: 'secret-genere',
+            session: { token: 'jeton-titulaire', mfa: 'none' },
+          }),
+        );
+      if (url.includes('/auth/me'))
+        return new Response(
+          JSON.stringify({ ...cashier, isOwner: true, mfaEnrolled: true, mfaVerified: true }),
+        );
+      if (url.includes('/auth/permissions'))
+        return new Response(
+          JSON.stringify({ isOwner: true, roles: [], activeGroups: [], permissions: [] }),
+        );
+      return new Response(JSON.stringify([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(screen.getByRole('heading', { name: 'Ajouter cet appareil' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('ex. fatou.sarr'), {
+      target: { value: 'fatou.sarr' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Votre mot de passe'), {
+      target: { value: 'Secret2026x' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('123456'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter cet appareil et me connecter' }));
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem('pharvo.device')!)).toEqual({
+        id: DEVICE.id,
+        secret: 'secret-genere',
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Postes (appareils)' })).toBeTruthy();
+  });
+
+  it('les codes d’un poste préparé à l’avance restent possibles', () => {
     mockApi({});
     render(<App />);
-    expect(screen.getByText('Enregistrer ce poste')).toBeTruthy();
+    fireEvent.click(screen.getByText(/J'ai reçu les codes/));
+    expect(screen.getByText('Saisir les codes du poste')).toBeTruthy();
   });
 
   it('affiche la connexion quand le poste est connu et qu’aucune session n’est ouverte', async () => {
