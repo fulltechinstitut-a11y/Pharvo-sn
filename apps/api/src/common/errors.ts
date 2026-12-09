@@ -38,3 +38,9 @@ export class AccountLockedError extends AppError {
   readonly status = 423;
   readonly code = 'account_locked';
 }
+
+/** L'action demande la co-signature d'une personne habilitée (ex. pharmacien, ordonnance). */
+export class ApprovalRequiredError extends AppError {
+  readonly status = 403;
+  readonly code = 'approval_required';
+}

@@ -360,6 +360,34 @@ export class AuthService {
     return outcome.value;
   }
 
+  /**
+   * Co-signature au comptoir (ex. pharmacien qui valide un médicament sur ordonnance) :
+   * vérifie l'identifiant et le mot de passe ou le PIN d'un autre compte, sans ouvrir de session.
+   * Les échecs comptent pour le verrouillage du compte, comme une connexion.
+   * À appeler dans la transaction de l'opération ; l'appelant journalise l'échec.
+   */
+  async verifyCosignerWith(
+    client: PoolClient,
+    login: string,
+    secret: string,
+  ): Promise<{ ok: true; userId: string; isOwner: boolean } | { ok: false; reason: string }> {
+    const user = await this.findUserByLogin(client, login);
+    if (!user) return { ok: false, reason: 'unknown_login' };
+    if (user.locked_until && user.locked_until > new Date()) return { ok: false, reason: 'locked' };
+    const valid =
+      (await verifySecret(user.password_hash, secret)) ||
+      (!user.is_owner && (await verifySecret(user.pin_hash, secret)));
+    if (!valid) {
+      await this.registerFailure(client, user);
+      return { ok: false, reason: 'bad_secret' };
+    }
+    if (user.status !== 'active') return { ok: false, reason: `status_${user.status}` };
+    await client.query('UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1', [
+      user.id,
+    ]);
+    return { ok: true, userId: user.id, isOwner: user.is_owner };
+  }
+
   private async registerFailure(client: PoolClient, user: UserRecord): Promise<void> {
     const attempts = user.failed_attempts + 1;
     if (attempts >= MAX_FAILED_ATTEMPTS) {

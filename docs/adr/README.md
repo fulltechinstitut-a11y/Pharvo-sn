@@ -13,4 +13,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0006](0006-hebergement-base-supabase.md) | Base hébergée sur Supabase (PostgreSQL managé)           | proposée                            |
 | [0007](0007-catalogue-lots-mouvements.md) | Catalogue, lots et stock par mouvements typés            | proposée                            |
 | [0008](0008-receptions-fournisseurs.md)   | Réceptions, fournisseurs et retours                      | proposée                            |
+| [0009](0009-vente-comptoir.md)            | Vente au comptoir payée comptant                         | proposée                            |
 | —                                         | Poste de caisse : PWA ou coquille desktop (Tauri)        | à décider après prototype (phase 1) |

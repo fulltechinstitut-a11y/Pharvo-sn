@@ -1,0 +1,441 @@
+import { Injectable } from '@nestjs/common';
+import {
+  checkPayments,
+  dakarToday,
+  evaluatePermission,
+  lineTotal,
+  pickFefo,
+  regulatorySchema,
+  saleTotal,
+  type PaymentMethod,
+  type SaleInput,
+} from '@pharvo/domain';
+import type { PoolClient } from 'pg';
+import { PermissionsService } from '../access/permissions.service';
+import {
+  ApprovalRequiredError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../common/errors';
+import { DatabaseService } from '../database/database.service';
+import { AccessLogService } from '../identity/access-log.service';
+import { AuthService } from '../identity/auth.service';
+import type { AuthContext } from '../identity/auth.types';
+import { governanceOp } from '../identity/governance';
+import { JournalService } from '../journal/journal.service';
+
+export interface SaleView {
+  id: string;
+  saleNo: number;
+  /** Nom de l'officine, imprimé en tête du ticket. */
+  pharmacyName: string;
+  createdAt: string;
+  createdById: string;
+  createdByName: string;
+  deviceName: string;
+  totalXof: number;
+  cashTenderedXof: number | null;
+  changeXof: number;
+  prescriptionRef: string | null;
+  prescriptionValidatedByName: string | null;
+  lines: {
+    lineNo: number;
+    productId: string;
+    productName: string;
+    quantity: number;
+    unitPriceXof: number;
+    lineTotalXof: number;
+    prescriptionRequired: boolean;
+    /** Lots sortis (premier périmé, premier sorti). */
+    lots: { lotNumber: string; expiresOn: string; quantity: number }[];
+  }[];
+  payments: { method: PaymentMethod; amountXof: number; reference: string | null }[];
+}
+
+type Outcome<T> = { ok: true; value: T } | { ok: false; error: Error };
+
+/**
+ * Vente au comptoir payée comptant (S6a, ADR-0009).
+ * Tout se fait dans une seule transaction : contrôles, opération au journal, vente, lignes,
+ * paiements et sorties de stock. Si un contrôle échoue, rien n'est enregistré.
+ */
+@Injectable()
+export class SalesService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly journal: JournalService,
+    private readonly perms: PermissionsService,
+    private readonly auth: AuthService,
+    private readonly accessLog: AccessLogService,
+  ) {}
+
+  async create(auth: AuthContext, input: SaleInput): Promise<SaleView> {
+    const outcome = await this.db.withTenant(
+      auth.tenantId,
+      async (client): Promise<Outcome<string>> => {
+        // Une vente à la fois par officine : numéro de ticket continu, renvoi sans doublon.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+          `sale:${auth.tenantId}`,
+        ]);
+        const already = await client.query<{ created_by: string }>(
+          `SELECT created_by FROM sales WHERE id = $1`,
+          [input.clientSaleId],
+        );
+        if (already.rowCount) {
+          if (already.rows[0]!.created_by !== auth.userId) {
+            throw new ConflictError('Identifiant de vente déjà utilisé');
+          }
+          return { ok: true, value: input.clientSaleId };
+        }
+
+        // Produits : actifs, au prix affiché.
+        const productIds = [...new Set(input.lines.map((l) => l.productId))];
+        if (productIds.length !== input.lines.length) {
+          throw new ValidationError('Un même produit figure sur deux lignes');
+        }
+        const { rows: products } = await client.query<{
+          id: string;
+          name: string;
+          sale_price_xof: string;
+          regulatory: unknown;
+          status: string;
+        }>(
+          `SELECT id, name, sale_price_xof, regulatory, status FROM products
+           WHERE id = ANY($1::uuid[])`,
+          [productIds],
+        );
+        const byId = new Map(products.map((p) => [p.id, p]));
+        for (const line of input.lines) {
+          const p = byId.get(line.productId);
+          if (!p || p.status !== 'active') throw new NotFoundError('Produit inconnu ou archivé');
+          const price = Number(p.sale_price_xof);
+          if (price !== line.unitPriceXof) {
+            throw new ConflictError(
+              `Le prix de « ${p.name} » a changé : ${price} F. Actualisez le panier.`,
+            );
+          }
+        }
+        const needsPrescription = (id: string) =>
+          regulatorySchema.safeParse(byId.get(id)!.regulatory).data?.prescriptionRequired ?? false;
+
+        const total = saleTotal(input.lines);
+        const pay = checkPayments(total, input.payments, input.cashTenderedXof);
+        if (pay.problems.length) throw new ValidationError(pay.problems[0]!);
+
+        // Ordonnance : le caissier habilité valide lui-même, sinon un pharmacien co-signe.
+        let validatedBy: string | null = null;
+        const prescriptionLines = input.lines.filter((l) => needsPrescription(l.productId));
+        if (prescriptionLines.length) {
+          const result = await this.prescriptionValidator(client, auth, input);
+          if (!result.ok) return result;
+          validatedBy = result.value;
+        }
+
+        // Stock : verrou par lot (ordre stable), puis répartition premier périmé, premier sorti.
+        const { rows: lotRows } = await client.query<{ lot_id: string }>(
+          `SELECT id AS lot_id FROM lots WHERE product_id = ANY($1::uuid[]) ORDER BY id`,
+          [productIds],
+        );
+        for (const { lot_id } of lotRows) {
+          await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [lot_id]);
+        }
+        const { rows: balances } = await client.query<{
+          lot_id: string;
+          product_id: string;
+          expires_on: Date | string;
+          quantity: string;
+        }>(
+          `SELECT lot_id, product_id, expires_on, quantity FROM lot_balances
+           WHERE product_id = ANY($1::uuid[]) AND quantity > 0`,
+          [productIds],
+        );
+        const today = dakarToday();
+        const picks = input.lines.map((line) => {
+          const lots = balances
+            .filter((b) => b.product_id === line.productId)
+            .map((b) => ({
+              lotId: b.lot_id,
+              expiresOn:
+                typeof b.expires_on === 'string'
+                  ? b.expires_on.slice(0, 10)
+                  : b.expires_on.toISOString().slice(0, 10),
+              quantity: Number(b.quantity),
+            }));
+          const pick = pickFefo(lots, line.quantity, today);
+          if (!pick) {
+            const usable = lots
+              .filter((l) => l.expiresOn >= today)
+              .reduce((s, l) => s + l.quantity, 0);
+            throw new ConflictError(
+              `Stock insuffisant pour « ${byId.get(line.productId)!.name} » : ${usable} disponible(s) hors lots périmés`,
+            );
+          }
+          return pick;
+        });
+
+        const op = {
+          ...governanceOp(auth, 'sale.create', {
+            lines: input.lines.map((l, i) => ({
+              productId: l.productId,
+              quantity: l.quantity,
+              unitPriceXof: l.unitPriceXof,
+              lots: picks[i],
+            })),
+            payments: input.payments,
+            cashTenderedXof: input.cashTenderedXof,
+            prescriptionRef: input.prescription?.reference ?? null,
+            prescriptionValidatedBy: validatedBy,
+          }),
+          id: input.clientSaleId,
+          amountXof: total,
+        };
+        await this.journal.appendWith(client, auth.tenantId, op);
+
+        const { rows: seq } = await client.query<{ next: string }>(
+          `SELECT coalesce(max(sale_no), 0) + 1 AS next FROM sales`,
+        );
+        await client.query(
+          `INSERT INTO sales (id, tenant_id, sale_no, device_id, total_xof, cash_tendered_xof,
+             change_xof, prescription_ref, prescription_validated_by, created_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          [
+            op.id,
+            auth.tenantId,
+            seq[0]!.next,
+            auth.deviceId,
+            total,
+            input.cashTenderedXof,
+            pay.change,
+            prescriptionLines.length ? (input.prescription?.reference ?? null) : null,
+            validatedBy,
+            auth.userId,
+          ],
+        );
+        for (const [i, line] of input.lines.entries()) {
+          await client.query(
+            `INSERT INTO sale_lines (tenant_id, sale_id, line_no, product_id, product_name, quantity,
+               unit_price_xof, line_total_xof, prescription_required)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              auth.tenantId,
+              op.id,
+              i + 1,
+              line.productId,
+              byId.get(line.productId)!.name,
+              line.quantity,
+              line.unitPriceXof,
+              lineTotal(line),
+              needsPrescription(line.productId),
+            ],
+          );
+          for (const pick of picks[i]!) {
+            await client.query(
+              `INSERT INTO stock_movements (tenant_id, operation_id, lot_id, product_id, type,
+                 quantity, created_by)
+               VALUES ($1, $2, $3, $4, 'sale', $5, $6)`,
+              [auth.tenantId, op.id, pick.lotId, line.productId, -pick.quantity, auth.userId],
+            );
+          }
+        }
+        for (const p of input.payments) {
+          await client.query(
+            `INSERT INTO sale_payments (tenant_id, sale_id, method, amount_xof, reference)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [auth.tenantId, op.id, p.method, p.amountXof, p.reference],
+          );
+        }
+        return { ok: true, value: op.id };
+      },
+    );
+    if (!outcome.ok) throw outcome.error;
+    return this.get(auth, outcome.value);
+  }
+
+  /** Qui valide la délivrance sur ordonnance : le caissier s'il en a le droit, sinon le co-signataire. */
+  private async prescriptionValidator(
+    client: PoolClient,
+    auth: AuthContext,
+    input: SaleInput,
+  ): Promise<Outcome<string>> {
+    const at = new Date();
+    if (await this.canValidate(client, auth, auth.userId, auth.isOwner, at)) {
+      return { ok: true, value: auth.userId };
+    }
+    const approver = input.prescription?.approver;
+    if (!approver) {
+      throw new ApprovalRequiredError(
+        'Médicament sur ordonnance : un pharmacien doit valider la vente',
+      );
+    }
+    const refuse = async (reason: string, message: string): Promise<Outcome<string>> => {
+      await this.accessLog.recordWith(client, auth.tenantId, {
+        event: 'sale.prescription_refused',
+        userId: auth.userId,
+        deviceId: auth.deviceId,
+        sessionId: auth.sessionId,
+        detail: { approverLogin: approver.login, reason },
+      });
+      return { ok: false, error: new ForbiddenError(message) };
+    };
+    const check = await this.auth.verifyCosignerWith(client, approver.login, approver.secret);
+    if (!check.ok) {
+      return refuse(
+        check.reason,
+        check.reason === 'locked'
+          ? 'Compte du pharmacien verrouillé temporairement'
+          : 'Identifiant ou code du pharmacien incorrect',
+      );
+    }
+    if (check.userId === auth.userId) {
+      return refuse('self', 'Le pharmacien qui valide doit être une autre personne');
+    }
+    if (!(await this.canValidate(client, auth, check.userId, check.isOwner, at))) {
+      return refuse('no_permission', "Ce compte n'est pas habilité à valider les ordonnances");
+    }
+    return { ok: true, value: check.userId };
+  }
+
+  private async canValidate(
+    client: PoolClient,
+    auth: AuthContext,
+    userId: string,
+    isOwner: boolean,
+    at: Date,
+  ): Promise<boolean> {
+    if (isOwner) return true;
+    const eff = await this.perms.effectiveWith(client, { userId, isOwner }, at);
+    return evaluatePermission(eff.permissions, 'sales', 'validate', {
+      now: at,
+      deviceId: auth.deviceId,
+      activeGroupIds: eff.activeGroups.map((g) => g.id),
+      amountXof: null,
+    }).allowed;
+  }
+
+  async list(auth: AuthContext, limit = 50, onlyMine = false): Promise<SaleView[]> {
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `SELECT id FROM sales ${onlyMine ? 'WHERE created_by = $2' : ''}
+         ORDER BY sale_no DESC LIMIT $1`,
+        onlyMine ? [limit, auth.userId] : [limit],
+      );
+      return this.load(
+        client,
+        rows.map((r) => r.id),
+      );
+    });
+  }
+
+  async get(auth: AuthContext, id: string): Promise<SaleView> {
+    const [sale] = await this.db.withTenant(auth.tenantId, (client) => this.load(client, [id]));
+    if (!sale) throw new NotFoundError('Vente introuvable');
+    return sale;
+  }
+
+  private async load(client: PoolClient, ids: string[]): Promise<SaleView[]> {
+    if (!ids.length) return [];
+    const { rows } = await client.query<{
+      id: string;
+      sale_no: string;
+      pharmacy_name: string;
+      created_at: Date;
+      created_by: string;
+      created_by_name: string;
+      device_name: string;
+      total_xof: string;
+      cash_tendered_xof: string | null;
+      change_xof: string;
+      prescription_ref: string | null;
+      validated_by_name: string | null;
+    }>(
+      `SELECT s.id, s.sale_no, t.name AS pharmacy_name, s.created_at, s.created_by, u.full_name AS created_by_name,
+              d.name AS device_name, s.total_xof, s.cash_tendered_xof, s.change_xof,
+              s.prescription_ref, v.full_name AS validated_by_name
+       FROM sales s
+       JOIN tenants t ON t.id = s.tenant_id
+       JOIN users u ON u.id = s.created_by
+       JOIN devices d ON d.id = s.device_id
+       LEFT JOIN users v ON v.id = s.prescription_validated_by
+       WHERE s.id = ANY($1::uuid[])
+       ORDER BY s.sale_no DESC`,
+      [ids],
+    );
+    const { rows: lines } = await client.query<{
+      sale_id: string;
+      line_no: number;
+      product_id: string;
+      product_name: string;
+      quantity: number;
+      unit_price_xof: string;
+      line_total_xof: string;
+      prescription_required: boolean;
+    }>(`SELECT * FROM sale_lines WHERE sale_id = ANY($1::uuid[]) ORDER BY line_no`, [ids]);
+    const { rows: lots } = await client.query<{
+      operation_id: string;
+      product_id: string;
+      lot_number: string;
+      expires_on: Date | string;
+      quantity: number;
+    }>(
+      `SELECT m.operation_id, m.product_id, l.lot_number, l.expires_on, m.quantity
+       FROM stock_movements m JOIN lots l ON l.id = m.lot_id
+       WHERE m.operation_id = ANY($1::uuid[]) AND m.type = 'sale'
+       ORDER BY l.expires_on`,
+      [ids],
+    );
+    const { rows: payments } = await client.query<{
+      sale_id: string;
+      method: PaymentMethod;
+      amount_xof: string;
+      reference: string | null;
+    }>(
+      `SELECT sale_id, method, amount_xof, reference FROM sale_payments
+       WHERE sale_id = ANY($1::uuid[])
+       ORDER BY array_position(ARRAY['cash','wave','orange_money','card'], method)`,
+      [ids],
+    );
+    const day = (d: Date | string) =>
+      typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10);
+    return rows.map((s) => ({
+      id: s.id,
+      saleNo: Number(s.sale_no),
+      pharmacyName: s.pharmacy_name,
+      createdAt: s.created_at.toISOString(),
+      createdById: s.created_by,
+      createdByName: s.created_by_name,
+      deviceName: s.device_name,
+      totalXof: Number(s.total_xof),
+      cashTenderedXof: s.cash_tendered_xof === null ? null : Number(s.cash_tendered_xof),
+      changeXof: Number(s.change_xof),
+      prescriptionRef: s.prescription_ref,
+      prescriptionValidatedByName: s.validated_by_name,
+      lines: lines
+        .filter((l) => l.sale_id === s.id)
+        .map((l) => ({
+          lineNo: l.line_no,
+          productId: l.product_id,
+          productName: l.product_name,
+          quantity: l.quantity,
+          unitPriceXof: Number(l.unit_price_xof),
+          lineTotalXof: Number(l.line_total_xof),
+          prescriptionRequired: l.prescription_required,
+          lots: lots
+            .filter((m) => m.operation_id === s.id && m.product_id === l.product_id)
+            .map((m) => ({
+              lotNumber: m.lot_number,
+              expiresOn: day(m.expires_on),
+              quantity: -m.quantity,
+            })),
+        })),
+      payments: payments
+        .filter((p) => p.sale_id === s.id)
+        .map((p) => ({
+          method: p.method,
+          amountXof: Number(p.amount_xof),
+          reference: p.reference,
+        })),
+    }));
+  }
+}

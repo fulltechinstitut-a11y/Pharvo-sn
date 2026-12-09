@@ -227,9 +227,10 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
   {
     key: 'pharmacist',
     name: 'Pharmacien responsable',
-    description: 'Vente, contrôle des sessions et du stock ; validations sur délégation.',
+    description:
+      'Vente, validation des médicaments sur ordonnance, contrôle des sessions et du stock ; validations sur délégation.',
     grants: [
-      ...g('sales', ['view', 'create']),
+      ...g('sales', ['view', 'create', 'validate']),
       ...g('cash_session', ['view']),
       ...g('handover', ['view']),
       ...g('stock', ['view']),
@@ -272,9 +273,10 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     key: 'cashier',
     name: 'Caissier',
     description:
-      'Vente, sa propre session de caisse, passation ; demandes d’annulation et de remise.',
+      'Vente, ses propres ventes et sa session de caisse, passation ; demandes d’annulation et de remise.',
     grants: [
-      ...g('sales', ['view', 'create']),
+      ...g('sales', ['create']),
+      ...g('sales', ['view'], 'own'),
       ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['create']),
       ...g('cancellation', ['cancel']),
