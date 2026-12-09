@@ -153,7 +153,7 @@ describe.skipIf(!hasDb)('vente au comptoir (PostgreSQL)', () => {
         (
           await call(
             'POST',
-            '/catalog/lots',
+            '/stock/lots',
             { productId, lotNumber, expiresOn, openingQuantity: qty },
             owner,
           )
