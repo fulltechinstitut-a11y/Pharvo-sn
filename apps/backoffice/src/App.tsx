@@ -6,6 +6,7 @@ import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
 import { HistoryScreen } from './screens/History';
+import { ReceptionsScreen } from './screens/Receptions';
 import { RolesScreen } from './screens/Roles';
 import { StockScreen } from './screens/Stock';
 import { UsersScreen } from './screens/Users';
@@ -27,6 +28,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   history: HistoryScreen,
   catalog: CatalogScreen,
   stock: StockScreen,
+  receptions: ReceptionsScreen,
 };
 
 export function App() {

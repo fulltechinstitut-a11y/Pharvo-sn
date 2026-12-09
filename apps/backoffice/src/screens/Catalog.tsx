@@ -28,10 +28,11 @@ import {
 } from '../ui';
 import { ExpiryBadge, movementLabel } from './stock-ui';
 
-type Alert = '' | 'low' | 'soon' | 'expired';
+type Alert = '' | 'low' | 'over' | 'soon' | 'expired';
 const ALERTS: { value: Alert; label: string }[] = [
   { value: '', label: 'Tous' },
   { value: 'low', label: 'Stock bas' },
+  { value: 'over', label: 'Surstock' },
   { value: 'soon', label: 'Péremption proche' },
   { value: 'expired', label: 'Périmés' },
 ];
@@ -197,7 +198,11 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
               <td className="whitespace-nowrap px-4 py-3">{formatXof(p.salePriceXof)}</td>
               <td className="px-4 py-3">
                 <span className="font-medium">{p.stock.usable}</span>
-                <span className="text-xs text-slate-400"> / min. {p.minStock}</span>
+                <span className="text-xs text-slate-400">
+                  {' '}
+                  / min. {p.minStock}
+                  {p.maxStock !== null && ` · max. ${p.maxStock}`}
+                </span>
               </td>
               <td className="whitespace-nowrap px-4 py-3 text-slate-600">
                 {formatDay(p.stock.nearestExpiry)}
@@ -241,6 +246,7 @@ function AlertBadges({ p }: { p: Product }) {
       {p.alerts.expired && <Badge tone="red">Lot périmé</Badge>}
       {p.alerts.expiringSoon && <Badge tone="amber">Péremption proche</Badge>}
       {p.alerts.lowStock && <Badge tone="amber">Stock bas</Badge>}
+      {p.alerts.overStock && <Badge tone="teal">Surstock</Badge>}
     </>
   );
 }
@@ -378,6 +384,9 @@ function ProductFormModal({
   const [familyId, setFamilyId] = useState(product?.familyId ?? '');
   const [price, setPrice] = useState(product ? String(product.salePriceXof) : '');
   const [minStock, setMinStock] = useState(product ? String(product.minStock) : '0');
+  const [maxStock, setMaxStock] = useState(
+    product?.maxStock !== null && product?.maxStock !== undefined ? String(product.maxStock) : '',
+  );
   const [barcodes, setBarcodes] = useState(product?.barcodes.join(' ') ?? '');
   const [prescription, setPrescription] = useState(
     product?.regulatory.prescriptionRequired ?? false,
@@ -402,6 +411,7 @@ function ProductFormModal({
       familyId: familyId || null,
       salePriceXof: priceXof,
       minStock: Number(minStock) || 0,
+      maxStock: maxStock ? Number(maxStock) : null,
       barcodes: barcodes.split(/[\s,;]+/).filter(Boolean),
       regulatory: {
         prescriptionRequired: prescription,
@@ -467,6 +477,17 @@ function ProductFormModal({
             inputMode="numeric"
             value={minStock}
             onChange={(e) => setMinStock(e.target.value.replace(/[^\d]/g, ''))}
+          />
+        </Field>
+        <Field
+          label="Stock maximum (facultatif)"
+          hint="Au-delà, le produit passe en alerte « surstock ». Vide : pas de plafond."
+        >
+          <input
+            className={inputClass}
+            inputMode="numeric"
+            value={maxStock}
+            onChange={(e) => setMaxStock(e.target.value.replace(/[^\d]/g, ''))}
           />
         </Field>
         <Field
@@ -616,7 +637,7 @@ function ProductScreen({ id, onBack }: { id: string; onBack: () => void }) {
               label="Stock vendable"
               value={String(p.stock.usable)}
               tone={p.alerts.lowStock ? 'amber' : undefined}
-              hint={`minimum ${p.minStock}`}
+              hint={`minimum ${p.minStock}${p.maxStock !== null ? ` · maximum ${p.maxStock}` : ''}${p.alerts.overStock ? ' · surstock' : ''}`}
             />
             <Info
               label="Dont bientôt périmé"
@@ -1044,6 +1065,7 @@ const FIELD_LABELS: Record<string, string> = {
   familyId: 'famille',
   salePriceXof: 'prix',
   minStock: 'stock minimum',
+  maxStock: 'stock maximum',
   barcodes: 'codes-barres',
   regulatory: 'réglementation',
 };
@@ -1080,6 +1102,20 @@ function describe(e: ProductHistoryEntry): { title: string; lines: string[] } {
         title: `Nouveau lot ${String(d.lotNumber)}`,
         lines: [`Péremption ${formatDay(d.expiresOn as string)}`],
       };
+    case 'reception.validated': {
+      const moves = (d.movements ?? []) as { lotNumber: string; quantity: number }[];
+      return {
+        title: `Réception fournisseur — bon ${String(d.deliveryRef)}`,
+        lines: moves.map((m) => `Lot ${m.lotNumber} : +${m.quantity}`),
+      };
+    }
+    case 'stock.supplier_return': {
+      const moves = (d.movements ?? []) as { lotNumber: string; quantity: number }[];
+      return {
+        title: `Retour fournisseur${d.returnRef ? ` — ${String(d.returnRef)}` : ''}`,
+        lines: moves.map((m) => `Lot ${m.lotNumber} : ${m.quantity}`),
+      };
+    }
     case 'stock.movement': {
       const moves = (d.movements ?? []) as { lotNumber: string; quantity: number }[];
       return {

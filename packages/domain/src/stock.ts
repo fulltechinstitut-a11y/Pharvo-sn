@@ -255,11 +255,24 @@ export const productInputSchema = z
     familyId: z.string().uuid().nullable().default(null),
     salePriceXof: xofAmountSchema,
     minStock: z.number().int().min(0).max(1_000_000).default(0),
+    /** Au-delà, le produit est signalé en surstock (F-05). `null` : pas de plafond. */
+    maxStock: z.number().int().min(1).max(1_000_000).nullable().default(null),
     barcodes: z.array(barcodeSchema).max(10).default([]),
     regulatory: regulatorySchema.default({}),
   })
   .strict();
 export type ProductInput = z.infer<typeof productInputSchema>;
+
+/** Le plafond de surstock, s'il existe, doit dépasser le stock minimum. */
+export function stockThresholdsProblem(input: {
+  minStock: number;
+  maxStock: number | null;
+}): string | null {
+  if (input.maxStock !== null && input.maxStock <= input.minStock) {
+    return 'Le stock maximum doit être supérieur au stock minimum';
+  }
+  return null;
+}
 
 export const lotInputSchema = z
   .object({
