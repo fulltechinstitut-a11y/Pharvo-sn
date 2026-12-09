@@ -23,7 +23,10 @@ exposé à un autre domaine. Si l'adresse de l'API change, il faut modifier ces 
 | `DATABASE_POOL_MAX`   | `2`                                                                                        | non    |
 | `MFA_ENCRYPTION_KEY`  | La même clé que dans `.env` (sinon la double authentification déjà activée ne marche plus) | oui    |
 | `TZ_DISPLAY`          | `Africa/Dakar`                                                                             | non    |
-| `NODE_ENV`            | `production`                                                                               | non    |
+
+Ne pas définir `NODE_ENV` dans Vercel. Cette variable sert aussi pendant la construction : avec
+`production`, pnpm n'installe pas les outils de build (`tsup`, `nest`) et la construction échoue.
+Vercel fixe lui-même `NODE_ENV=production` quand la fonction tourne.
 
 Les valeurs secrètes sont saisies **par le titulaire** dans Vercel (_Settings → Environment
 Variables_), en les copiant depuis le fichier local `.local/vercel-variables.txt`. Ce fichier
@@ -50,6 +53,12 @@ Si l'adresse de contact est connue : `VITE_CONTACT_EMAIL`.
 5. Les PR suivantes reçoivent automatiquement une adresse d'aperçu.
 
 ## Limites connues
+
+- Le chargeur de fonctions de Vercel ne sait pas faire `require()` d'un paquet publié
+  uniquement en module ES. `@fastify/middie` dépend de `path-to-regexp` 9, qui est dans ce cas.
+  `package.json` force donc la version 8.4.2 (même API, format CommonJS) via
+  `pnpm.overrides`. Pour vérifier une mise à jour de dépendance, lancer la fonction en local avec
+  `node --no-experimental-require-module`.
 
 - Après quelques minutes sans activité, la première requête peut prendre 1 à 2 secondes : la
   fonction se réveille.
