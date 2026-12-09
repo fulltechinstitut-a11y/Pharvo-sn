@@ -42,15 +42,15 @@ compatible : chaque réglage (`SET LOCAL ROLE`, `set_config(…, true)`, verrous
 Variable de build : `VITE_BACKOFFICE_URL` = `https://pharvo-backoffice.vercel.app`.
 Variables facultatives (sinon, valeurs par défaut du code) :
 
-| Variable | Rôle                                                               |
-| -------- | ------------------------------------------------------------------ |
-| ,        | Contacts publics de l'équipe PHARVO                                |
-|          | Lien WhatsApp Business affiché dans la section Support             |
-|          | Numéro au format : candidature pionnière pré-remplie dans WhatsApp |
-|          | Horaires du support, à renseigner une fois l'organisation validée  |
-|          | Mention fiscale des prix (« HT », « TTC »), une fois confirmée     |
+| Variable                                   | Rôle                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------- |
+| `VITE_CONTACT_EMAIL`, `VITE_CONTACT_PHONE` | Contacts publics de l'équipe PHARVO                                       |
+| `VITE_WHATSAPP_URL`                        | Lien WhatsApp Business affiché dans la section Support                    |
+| `VITE_WHATSAPP_NUMBER`                     | Numéro au format `221…` : candidature pionnière pré-remplie dans WhatsApp |
+| `VITE_SUPPORT_HOURS`                       | Horaires du support, à renseigner une fois l'organisation validée         |
+| `VITE_PRICE_TAX_NOTE`                      | Mention fiscale des prix (« HT », « TTC »), une fois confirmée            |
 
-La grille tarifaire est dans (source unique des prix affichés).
+La grille tarifaire est dans `apps/site/src/pricing.ts` (source unique des prix affichés).
 
 ## Ordre de mise en place
 
