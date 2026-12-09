@@ -129,9 +129,15 @@ export class PlatformAuthService {
         );
         const token = randomToken();
         await client.query(
-          `INSERT INTO platform_sessions (admin_id, token_hash, ip, expires_at)
-           VALUES ($1, $2, $3, $4)`,
-          [admin.id, sha256Hex(token), meta.ip, new Date(Date.now() + PENDING_TTL_MS)],
+          `INSERT INTO platform_sessions (admin_id, token_hash, ip, expires_at, created_at, last_seen_at)
+           VALUES ($1, $2, $3, $4, $5, $5)`,
+          [
+            admin.id,
+            sha256Hex(token),
+            meta.ip,
+            new Date(Date.now() + PENDING_TTL_MS),
+            new Date(Date.now()),
+          ],
         );
         await this.audit(client, admin.id, 'login.password_ok', null, {}, meta.ip);
         return {
@@ -182,8 +188,10 @@ export class PlatformAuthService {
           ]);
           return { ok: false, error: invalid };
         }
-        await client.query('UPDATE platform_sessions SET last_seen_at = now() WHERE id = $1', [
+        // Horloge du serveur d'application partout (et non celle de la base) : une seule référence.
+        await client.query('UPDATE platform_sessions SET last_seen_at = $2 WHERE id = $1', [
           s.session_id,
+          new Date(now),
         ]);
         return {
           ok: true,
