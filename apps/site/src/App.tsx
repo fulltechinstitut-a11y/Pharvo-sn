@@ -6,12 +6,13 @@ import {
   MODULES,
   NAV,
   PILLARS,
-  PILOT_STEPS,
   ROTATING_WORDS,
   SECURITY,
+  SLOGAN,
   STATS,
   TAGLINE,
 } from './content';
+import { Comparison, Legal, Pioneers, Pricing, Services, SoonBadge, Support } from './Offer';
 import { HandoverPreview, JournalPreview, SessionPreview } from './Visuals';
 
 const btnPrimary =
@@ -156,19 +157,18 @@ function Hero() {
             </span>
             <span aria-hidden="true">a une origine.</span>
           </h1>
-          <p className="mt-6 max-w-xl text-lg text-slate-600">
-            Le logiciel de gestion d’officine pensé pour le Sénégal.
-          </p>
-          <p className="mt-2 max-w-xl text-lg text-slate-600">
-            Caisse H24, paiements Wave et Orange Money, stock par lots et équipes qui se relaient :
-            PHARVO vous dit par qui, quand et comment chaque montant a été constitué.
+          <p className="mt-6 max-w-xl text-xl font-semibold text-brand-800">{SLOGAN}</p>
+          <p className="mt-3 max-w-xl text-lg text-slate-600">
+            Le logiciel de gestion et de pilotage d’officine pensé pour le Sénégal : ventes, caisse,
+            stock par lots, équipes et traçabilité réunis dans un environnement simple, avec une
+            équipe qui vous accompagne.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <a href="#contact" className={btnPrimary}>
-              Demander une démo
+            <a href="#tarifs" className={btnPrimary}>
+              Voir les forfaits
             </a>
-            <a href="#modules" className={btnSecondary}>
-              Découvrir PHARVO
+            <a href="#contact" className={btnSecondary}>
+              Demander une démo
             </a>
           </div>
           <p className="mt-6 text-sm italic text-brand-700">{TAGLINE}</p>
@@ -188,7 +188,7 @@ function Modules() {
         <SectionTitle
           eyebrow="Fonctionnalités"
           title="Que souhaitez-vous maîtriser ?"
-          text="Un seul outil pour la caisse, les paiements, le stock, les équipes et le pilotage de votre officine."
+          text="Un seul outil pour la caisse, les paiements, le stock, les équipes et le pilotage de votre officine. Chaque fonction indique si elle est déjà disponible ou en développement."
         />
         <div
           role="tablist"
@@ -221,6 +221,15 @@ function Modules() {
           className="mt-8 grid gap-8 rounded-3xl border border-brand-100 bg-white p-8 shadow-sm md:grid-cols-[1.6fr_1fr] md:p-10"
         >
           <div>
+            <p className="mb-2">
+              {mod.status === 'ok' ? (
+                <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700 ring-1 ring-brand-100">
+                  Disponible
+                </span>
+              ) : (
+                <SoonBadge />
+              )}
+            </p>
             <h3 className="text-2xl font-semibold text-brand-900">{mod.title}</h3>
             <ul className="mt-6 space-y-4">
               {mod.points.map((p) => (
@@ -315,31 +324,6 @@ function Security() {
             </div>
           ))}
         </div>
-      </Container>
-    </section>
-  );
-}
-
-function Pilot() {
-  return (
-    <section id="pilote" className="py-20">
-      <Container>
-        <SectionTitle
-          eyebrow="Programme pilote"
-          title="Construit avec les pharmaciens de Saint-Louis"
-          text="PHARVO se construit sur le terrain, avec un petit nombre d’officines pilotes. Rejoignez-les et façonnez l’outil avec nous."
-        />
-        <ol className="mt-12 grid gap-6 md:grid-cols-3">
-          {PILOT_STEPS.map((s, i) => (
-            <li key={s.title} className="rounded-3xl border border-brand-100 p-7">
-              <span className="bg-gradient-accent flex h-10 w-10 items-center justify-center rounded-full font-semibold text-white">
-                {i + 1}
-              </span>
-              <h3 className="mt-5 text-lg font-semibold text-brand-900">{s.title}</h3>
-              <p className="mt-2 text-slate-600">{s.text}</p>
-            </li>
-          ))}
-        </ol>
       </Container>
     </section>
   );
@@ -490,6 +474,11 @@ function Footer() {
               </li>
             ))}
             <li>
+              <a href="#conditions" className="hover:text-brand-700">
+                Conditions
+              </a>
+            </li>
+            <li>
               <a href={BACKOFFICE_URL} className="hover:text-brand-700">
                 Se connecter
               </a>
@@ -518,9 +507,14 @@ export function App() {
         <Stats />
         <Pillars />
         <Security />
-        <Pilot />
+        <Pricing />
+        <Comparison />
+        <Services />
+        <Support />
+        <Pioneers />
         <Faq />
         <Contact />
+        <Legal />
       </main>
       <Footer />
     </>
