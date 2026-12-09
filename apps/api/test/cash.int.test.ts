@@ -58,7 +58,7 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
   let offset = 0;
 
   async function call(
-    method: 'GET' | 'POST' | 'PUT',
+    method: 'GET' | 'POST',
     url: string,
     body?: unknown,
     token?: string,
@@ -196,9 +196,9 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
     expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
       lockMinutes: 10,
     });
-    expect((await call('PUT', '/cash/settings', { lockMinutes: 7 }, cashier)).status).toBe(403);
-    expect((await call('PUT', '/cash/settings', { lockMinutes: 0 }, owner)).status).toBe(400);
-    expect((await call('PUT', '/cash/settings', { lockMinutes: 7 }, owner)).status).toBe(200);
+    expect((await call('POST', '/cash/settings', { lockMinutes: 7 }, cashier)).status).toBe(403);
+    expect((await call('POST', '/cash/settings', { lockMinutes: 0 }, owner)).status).toBe(400);
+    expect((await call('POST', '/cash/settings', { lockMinutes: 7 }, owner)).status).toBe(201);
     expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
       lockMinutes: 7,
     });

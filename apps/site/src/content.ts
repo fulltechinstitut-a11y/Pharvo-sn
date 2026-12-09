@@ -233,6 +233,6 @@ export const FAQ = [
   },
   {
     q: 'Où en est PHARVO aujourd’hui ?',
-    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket) sont opérationnels. Le crédit client, le tiers payant, les sessions de caisse, la passation, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
+    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket) et les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture) sont opérationnels. Le crédit client, le tiers payant, la passation entre équipes, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
   },
 ];

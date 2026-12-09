@@ -1,7 +1,15 @@
 import type { PermissionAction, PermissionModule } from '@pharvo/domain';
 
 export type ScreenId =
-  'users' | 'groups' | 'roles' | 'devices' | 'history' | 'catalog' | 'stock' | 'receptions';
+  | 'users'
+  | 'groups'
+  | 'roles'
+  | 'devices'
+  | 'history'
+  | 'catalog'
+  | 'stock'
+  | 'receptions'
+  | 'cash';
 
 export interface NavItem {
   label: string;
@@ -41,7 +49,15 @@ export const MODULES: NavItem[] = [
     screen: 'devices',
     requires: [{ module: 'settings', action: 'view' }],
   },
-  { label: 'Caisses et sessions', sprint: 'S7' },
+  {
+    label: 'Caisses et sessions',
+    sprint: 'S7',
+    screen: 'cash',
+    requires: [
+      { module: 'cash_session', action: 'view' },
+      { module: 'settings', action: 'configure' },
+    ],
+  },
   { label: 'Validations en attente', sprint: 'S9' },
   {
     label: 'Catalogue et lots',

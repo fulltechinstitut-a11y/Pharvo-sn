@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import {
   cashDrawerInputSchema,
   cashDrawerStatusSchema,
@@ -33,7 +33,7 @@ export class CashController {
     return this.cash.settings(auth);
   }
 
-  @Put('settings')
+  @Post('settings')
   async updateSettings(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     await this.perms.require(auth, 'settings', 'configure');
     return this.cash.updateSettings(auth, parseBody(posSettingsSchema, body).lockMinutes);

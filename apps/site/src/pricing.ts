@@ -47,7 +47,7 @@ export const PLANS: Plan[] = [
       ok('Fournisseurs, réceptions et retours'),
       ok('Historique et traçabilité des opérations'),
       ok('Ventes et encaissements'),
-      soon('Clôtures de caisse'),
+      ok('Clôtures de caisse'),
       soon('Tableau de bord essentiel'),
       ok('Support WhatsApp et téléphone'),
     ],

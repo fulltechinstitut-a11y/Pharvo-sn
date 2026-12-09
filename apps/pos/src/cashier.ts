@@ -17,8 +17,11 @@ export interface LoginResult {
   user: Cashier;
 }
 
-/** Verrouillage automatique du poste après inactivité (PRD Epic C : poste jamais laissé ouvert). */
-export const LOCK_AFTER_MS = 2 * 60 * 1000;
+/**
+ * Verrouillage automatique du poste après inactivité (C-07). Le délai réel est réglé par le
+ * titulaire (GET /cash/settings) ; cette valeur sert tant qu'il n'est pas chargé.
+ */
+export const LOCK_AFTER_MS = 10 * 60 * 1000;
 
 const RECENT_KEY = 'pharvo.pos.recent';
 const MAX_RECENT = 8;

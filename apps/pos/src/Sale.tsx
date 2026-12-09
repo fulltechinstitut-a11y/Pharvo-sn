@@ -56,8 +56,15 @@ const toInt = (v: string) => {
 };
 const newId = () => crypto.randomUUID();
 
-/** Écran de vente au comptoir (S6a) : recherche ou scan, panier, encaissement, ticket. */
-export function SaleScreen() {
+/**
+ * Écran de vente au comptoir (S6a) : recherche ou scan, panier, encaissement, ticket.
+ * onSold : la vente est enregistrée (mise à jour du fonds de caisse). onSessionLost : la session
+ * de caisse n'est plus ouverte (fermée ailleurs) : retour à l'ouverture de caisse.
+ */
+export function SaleScreen({
+  onSold,
+  onSessionLost,
+}: { onSold?: (sale: SaleView) => void; onSessionLost?: () => void } = {}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [step, setStep] = useState<'cart' | 'pay'>('cart');
   const [done, setDone] = useState<SaleView | null>(null);
@@ -110,7 +117,16 @@ export function SaleScreen() {
           </div>
         </>
       ) : (
-        <Payment lines={cart} total={total} onBack={() => setStep('cart')} onDone={setDone} />
+        <Payment
+          lines={cart}
+          total={total}
+          onBack={() => setStep('cart')}
+          onDone={(sale) => {
+            setDone(sale);
+            onSold?.(sale);
+          }}
+          onSessionLost={onSessionLost}
+        />
       )}
     </section>
   );
@@ -287,11 +303,13 @@ function Payment({
   total,
   onBack,
   onDone,
+  onSessionLost,
 }: {
   lines: CartLine[];
   total: number;
   onBack: () => void;
   onDone: (s: SaleView) => void;
+  onSessionLost?: () => void;
 }) {
   // Même identifiant à chaque nouvel essai : la vente n'est jamais enregistrée deux fois.
   const [clientSaleId] = useState(newId);
@@ -334,6 +352,8 @@ function Payment({
       onDone(sale);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'approval_required') setApproval(true);
+      else if (e instanceof ApiError && e.code === 'cash_session_required' && onSessionLost)
+        onSessionLost();
       else setError(errorMessage(e));
     } finally {
       setBusy(false);

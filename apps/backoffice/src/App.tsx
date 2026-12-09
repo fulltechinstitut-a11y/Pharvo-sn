@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { deviceStore } from './device';
 import { MODULES, type ScreenId } from './modules';
 import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
+import { CashScreen } from './screens/Cash';
 import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
@@ -29,6 +30,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   catalog: CatalogScreen,
   stock: StockScreen,
   receptions: ReceptionsScreen,
+  cash: CashScreen,
 };
 
 export function App() {
