@@ -1,5 +1,6 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, type PoolClient } from 'pg';
+import { pgConfigFromEnv } from './pg-config';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -8,8 +9,8 @@ export class DatabaseService implements OnModuleDestroy {
   readonly pool: Pool | null;
 
   constructor() {
-    const url = process.env.DATABASE_URL;
-    this.pool = url ? new Pool({ connectionString: url, max: 10 }) : null;
+    const config = pgConfigFromEnv();
+    this.pool = config ? new Pool({ ...config, max: 10 }) : null;
   }
 
   /** Vrai si la base répond ; faux si elle est injoignable ou non configurée. */
