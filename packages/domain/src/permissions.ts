@@ -236,7 +236,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       ...g('customers', ['view', 'create', 'validate']),
       ...g('cash_session', ['view']),
       ...g('cash_session', ['create'], 'own'),
-      ...g('handover', ['view']),
+      ...g('handover', ['view', 'create']),
       ...g('stock', ['view']),
       ...g('reception', ['view']),
       ...g('reports', ['view']),

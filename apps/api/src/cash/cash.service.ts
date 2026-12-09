@@ -417,7 +417,8 @@ export class CashService {
     });
   }
 
-  private async load(client: PoolClient, ids: string[]): Promise<CashSessionView[]> {
+  /** Sessions lues dans la transaction en cours (passation, rapport). */
+  async load(client: PoolClient, ids: string[]): Promise<CashSessionView[]> {
     if (!ids.length) return [];
     const { rows } = await client.query<SessionRow>(
       `${SESSION_SELECT} WHERE s.id = ANY($1::uuid[])`,
