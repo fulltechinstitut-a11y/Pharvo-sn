@@ -44,8 +44,11 @@ describe('Site vitrine', () => {
     expect(screen.getAllByText('Bientôt').length).toBeGreaterThan(5);
     const form = screen.getByRole('form', { name: 'Candidature officine pionnière' });
     expect(form).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Choisir GARDE' }));
-    expect((screen.getByLabelText('Forfait envisagé') as HTMLSelectElement).value).toBe('GARDE');
+    expect(screen.getByRole('link', { name: 'Choisir GARDE' }).getAttribute('href')).toMatch(
+      /#\/inscription\?forfait=garde$/,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Demander un devis' }));
+    expect((screen.getByLabelText('Forfait envisagé') as HTMLSelectElement).value).toBe('RÉSEAU');
     expect(screen.getByRole('button', { name: 'Envoyer par WhatsApp' })).toBeTruthy();
   });
 });

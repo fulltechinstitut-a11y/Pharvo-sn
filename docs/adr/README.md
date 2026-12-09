@@ -3,15 +3,16 @@
 Chaque décision structurante est consignée ici (format : contexte, décision, conséquences).
 Statuts : proposée · acceptée · remplacée.
 
-| N°                                        | Titre                                                    | Statut                              |
-| ----------------------------------------- | -------------------------------------------------------- | ----------------------------------- |
-| [0001](0001-monorepo-typescript.md)       | Monorepo TypeScript (pnpm + Turborepo)                   | proposée                            |
-| [0002](0002-journal-append-only.md)       | Journal d'opérations append-only et projections          | acceptée                            |
-| [0003](0003-montants-entiers-xof.md)      | Montants en entiers XOF et horodatage UTC                | proposée                            |
-| [0004](0004-identite-sessions-mfa.md)     | Identité, sessions révocables et double authentification | acceptée                            |
-| [0005](0005-groupes-roles-permissions.md) | Groupes, rôles et matrice de permissions                 | acceptée                            |
-| [0006](0006-hebergement-base-supabase.md) | Base hébergée sur Supabase (PostgreSQL managé)           | proposée                            |
-| [0007](0007-catalogue-lots-mouvements.md) | Catalogue, lots et stock par mouvements typés            | proposée                            |
-| [0008](0008-receptions-fournisseurs.md)   | Réceptions, fournisseurs et retours                      | proposée                            |
-| [0009](0009-vente-comptoir.md)            | Vente au comptoir payée comptant                         | proposée                            |
-| —                                         | Poste de caisse : PWA ou coquille desktop (Tauri)        | à décider après prototype (phase 1) |
+| N°                                            | Titre                                                    | Statut                              |
+| --------------------------------------------- | -------------------------------------------------------- | ----------------------------------- |
+| [0001](0001-monorepo-typescript.md)           | Monorepo TypeScript (pnpm + Turborepo)                   | proposée                            |
+| [0002](0002-journal-append-only.md)           | Journal d'opérations append-only et projections          | acceptée                            |
+| [0003](0003-montants-entiers-xof.md)          | Montants en entiers XOF et horodatage UTC                | proposée                            |
+| [0004](0004-identite-sessions-mfa.md)         | Identité, sessions révocables et double authentification | acceptée                            |
+| [0005](0005-groupes-roles-permissions.md)     | Groupes, rôles et matrice de permissions                 | acceptée                            |
+| [0006](0006-hebergement-base-supabase.md)     | Base hébergée sur Supabase (PostgreSQL managé)           | proposée                            |
+| [0007](0007-catalogue-lots-mouvements.md)     | Catalogue, lots et stock par mouvements typés            | proposée                            |
+| [0008](0008-receptions-fournisseurs.md)       | Réceptions, fournisseurs et retours                      | proposée                            |
+| [0009](0009-vente-comptoir.md)                | Vente au comptoir payée comptant                         | proposée                            |
+| [0010](0010-inscription-abonnements-admin.md) | Inscription en ligne, abonnements et administration      | proposée                            |
+| —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)        | à décider après prototype (phase 1) |

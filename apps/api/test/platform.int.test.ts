@@ -1,0 +1,259 @@
+/**
+ * Tests d'intégration de l'inscription en ligne et de l'espace d'administration PHARVO
+ * (ADR-0010). Ignorés si DATABASE_URL n'est pas défini ; toujours exécutés en CI.
+ */
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AppModule } from '../src/app.module';
+import { currentTotp } from '../src/identity/secrets';
+import { PlatformAuthService } from '../src/platform/platform-auth.service';
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+type Body = Record<string, unknown> & { code?: string; message?: string };
+interface Res {
+  status: number;
+  body: Body & Body[];
+}
+
+const DAY = 86_400_000;
+
+describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () => {
+  let app: NestFastifyApplication;
+  let admin: string;
+  let mfaSecret: string;
+  let tenantId: string;
+  let creds: {
+    ownerLogin: string;
+    temporaryPassword: string;
+    deviceId: string;
+    deviceSecret: string;
+  };
+  const email = `admin-${randomUUID().slice(0, 8)}@pharvo.test`;
+  const suffix = randomUUID().slice(0, 6);
+
+  const realNow = Date.now.bind(Date);
+  let offset = 0;
+
+  async function call(
+    method: 'GET' | 'POST',
+    url: string,
+    body?: unknown,
+    token?: string,
+    ip = '10.0.0.1',
+  ): Promise<Res> {
+    const res = await app.inject({
+      method,
+      url: `/api${url}`,
+      payload: body === undefined ? undefined : (body as Record<string, unknown>),
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+      remoteAddress: ip,
+    });
+    return {
+      status: res.statusCode,
+      body: res.body ? (res.json() as Res['body']) : ({} as Res['body']),
+    };
+  }
+
+  const signup = (over: Record<string, unknown> = {}) => ({
+    pharmacyName: `Pharmacie de Sor ${suffix}`,
+    city: 'Saint-Louis',
+    ownerFullName: 'Mariama Sow',
+    email: `mariama.${suffix}@exemple.sn`,
+    phone: '+221 77 123 45 67',
+    ownerLogin: `mariama.${suffix}`,
+    plan: 'dispensation',
+    ...over,
+  });
+
+  const ownerLogin = () =>
+    call('POST', '/auth/login', {
+      deviceId: creds.deviceId,
+      deviceSecret: creds.deviceSecret,
+      login: creds.ownerLogin,
+      password: creds.temporaryPassword,
+    });
+
+  beforeAll(async () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.setGlobalPrefix('api');
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+  });
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await app?.close();
+  });
+
+  it('connexion de l’équipe PHARVO : mot de passe, double authentification, nouveau mot de passe', async () => {
+    const { temporaryPassword } = await app
+      .get(PlatformAuthService)
+      .createAdmin(email, 'Équipe PHARVO');
+    const bad = await call('POST', '/platform/auth/login', { email, password: 'faux' });
+    expect(bad.status).toBe(401);
+    const login = await call('POST', '/platform/auth/login', {
+      email,
+      password: temporaryPassword,
+    });
+    expect(login.status).toBe(200);
+    expect(login.body.mfa).toBe('enrollment_required');
+    admin = login.body.token as string;
+
+    expect((await call('GET', '/platform/signups', undefined, admin)).status).toBe(401);
+    const setup = await call('POST', '/platform/auth/mfa/setup', undefined, admin);
+    const secret = setup.body.secret as string;
+    mfaSecret = secret;
+    expect(
+      (await call('POST', '/platform/auth/mfa/verify', { code: currentTotp(secret) }, admin))
+        .status,
+    ).toBe(200);
+    // Mot de passe provisoire : rien d'autre n'est permis avant de le changer.
+    expect((await call('GET', '/platform/signups', undefined, admin)).status).toBe(403);
+    expect(
+      (
+        await call(
+          'POST',
+          '/platform/auth/password',
+          { current: temporaryPassword, next: 'Pharvo-Admin-2026' },
+          admin,
+        )
+      ).status,
+    ).toBe(204);
+    expect((await call('GET', '/platform/signups', undefined, admin)).status).toBe(200);
+  });
+
+  it('une officine envoie sa demande sans compte ; doublon et robot refusés', async () => {
+    const r = await call('POST', '/signup', signup());
+    expect(r.status).toBe(201);
+    const dup = await call('POST', '/signup', signup({ ownerFullName: 'Autre Nom' }));
+    expect(dup.status).toBe(409);
+    const bot = await call(
+      'POST',
+      '/signup',
+      signup({ email: 'robot@x.sn', website: 'http://spam' }),
+    );
+    expect(bot.status).toBe(201);
+    const invalid = await call('POST', '/signup', signup({ email: 'pas-un-email' }));
+    expect(invalid.status).toBe(400);
+
+    const list = (await call('GET', '/platform/signups?status=pending', undefined, admin))
+      .body as unknown as { email: string }[];
+    expect(list.some((s) => s.email === `mariama.${suffix}@exemple.sn`)).toBe(true);
+    expect(list.some((s) => s.email === 'robot@x.sn')).toBe(false);
+  });
+
+  it('la validation crée l’officine, le titulaire, le premier poste et 15 jours d’essai', async () => {
+    const list = (await call('GET', '/platform/signups?status=pending', undefined, admin))
+      .body as unknown as { id: string; email: string }[];
+    const req = list.find((s) => s.email === `mariama.${suffix}@exemple.sn`)!;
+    const ok = await call('POST', `/platform/signups/${req.id}/approve`, {}, admin);
+    expect(ok.status).toBe(200);
+    creds = ok.body as unknown as typeof creds;
+    tenantId = ok.body.tenantId as string;
+    expect(creds.ownerLogin).toBe(`mariama.${suffix}`);
+    const again = await call('POST', `/platform/signups/${req.id}/approve`, {}, admin);
+    expect(again.status).toBe(409);
+
+    const login = await ownerLogin();
+    expect(login.status).toBe(200);
+
+    const tenants = (await call('GET', '/platform/tenants', undefined, admin)).body as unknown as {
+      id: string;
+      subscription: { status: string; plan: string };
+    }[];
+    const t = tenants.find((x) => x.id === tenantId)!;
+    expect(t.subscription).toMatchObject({ status: 'trial', plan: 'dispensation' });
+  });
+
+  it('un compte d’officine n’entre jamais dans l’administration', async () => {
+    const token = (await ownerLogin()).body.token as string;
+    expect((await call('GET', '/platform/tenants', undefined, token)).status).toBe(401);
+  });
+
+  it('refuse une demande avec motif', async () => {
+    await call('POST', '/signup', signup({ email: `refus.${suffix}@exemple.sn` }));
+    const list = (await call('GET', '/platform/signups?status=pending', undefined, admin))
+      .body as unknown as { id: string; email: string }[];
+    const req = list.find((s) => s.email === `refus.${suffix}@exemple.sn`)!;
+    expect(
+      (await call('POST', `/platform/signups/${req.id}/reject`, { reason: 'x' }, admin)).status,
+    ).toBe(400);
+    expect(
+      (
+        await call(
+          'POST',
+          `/platform/signups/${req.id}/reject`,
+          { reason: 'Officine introuvable au registre' },
+          admin,
+        )
+      ).status,
+    ).toBe(204);
+  });
+
+  it('bloque l’accès à la fin de l’essai, puis le rouvre après paiement', async () => {
+    offset += 16 * DAY;
+    const blocked = await ownerLogin();
+    expect(blocked.status).toBe(402);
+    expect(blocked.body.code).toBe('subscription_inactive');
+
+    // L'administrateur se reconnecte (sa session a expiré pendant ces 16 jours).
+    const relog = await call('POST', '/platform/auth/login', {
+      email,
+      password: 'Pharvo-Admin-2026',
+    });
+    expect(relog.body.mfa).toBe('required');
+    admin = relog.body.token as string;
+    expect(
+      (await call('POST', '/platform/auth/mfa/verify', { code: currentTotp(mfaSecret) }, admin))
+        .status,
+    ).toBe(200);
+
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Dakar' }).format(
+      new Date(Date.now()),
+    );
+    const paidUntil = new Date(Date.parse(`${today}T00:00:00Z`) + 30 * DAY)
+      .toISOString()
+      .slice(0, 10);
+    const paid = await call(
+      'POST',
+      `/platform/tenants/${tenantId}/subscription`,
+      { action: 'activate', plan: 'garde', paidUntil, paymentRef: 'WAVE-889', amountXof: 39_900 },
+      admin,
+    );
+    expect(paid.status).toBe(200);
+    expect(paid.body.subscription).toMatchObject({ status: 'active', plan: 'garde' });
+    expect((await ownerLogin()).status).toBe(200);
+
+    const suspend = await call(
+      'POST',
+      `/platform/tenants/${tenantId}/subscription`,
+      { action: 'suspend', reason: 'Test de suspension' },
+      admin,
+    );
+    expect(suspend.status).toBe(200);
+    expect((await ownerLogin()).status).toBe(402);
+    await call(
+      'POST',
+      `/platform/tenants/${tenantId}/subscription`,
+      { action: 'resume', reason: 'Fin du test' },
+      admin,
+    );
+    expect((await ownerLogin()).status).toBe(200);
+
+    const events = (
+      await call('GET', `/platform/tenants/${tenantId}/subscription-events`, undefined, admin)
+    ).body as unknown as { event: string }[];
+    expect(events.map((e) => e.event)).toEqual([
+      'subscription.resume',
+      'subscription.suspend',
+      'subscription.activate',
+      'trial.started',
+    ]);
+  });
+});

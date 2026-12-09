@@ -8,8 +8,10 @@ import {
   safeEqualHex,
   sha256Hex,
 } from '../common/crypto';
+import { ACCESS_LABELS, subscriptionAccess, type SubscriptionStatus } from '@pharvo/domain';
 import {
   AccountLockedError,
+  SubscriptionInactiveError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -299,6 +301,8 @@ export class AuthService {
           return fail(user ? 'bad_secret' : 'unknown_login');
         }
         if (user.status !== 'active') return fail(`status_${user.status}`);
+        const blocked = await subscriptionBlock(client);
+        if (blocked) return fail('subscription_inactive', blocked);
         if (method === 'pin' && user.is_owner) {
           return fail(
             'pin_not_allowed_for_owner',
@@ -463,6 +467,8 @@ export class AuthService {
             error: new UnauthorizedError('Session expirée ou révoquée', 'session_revoked'),
           };
         }
+        const blocked = await subscriptionBlock(client);
+        if (blocked) return { ok: false, error: blocked };
         if (now - s.last_seen_at.getTime() > 60_000) {
           await client.query('UPDATE auth_sessions SET last_seen_at = now() WHERE id = $1', [
             located.id,
@@ -759,4 +765,30 @@ export class AuthService {
     if (!rows[0]) throw new NotFoundError('Utilisateur introuvable');
     return rows[0];
   }
+}
+
+/**
+ * Abonnement de l'officine courante (ADR-0010). Sans ligne d'abonnement (officines pilotes
+ * créées avant l'inscription en ligne), l'accès reste ouvert.
+ */
+async function subscriptionBlock(client: PoolClient): Promise<SubscriptionInactiveError | null> {
+  const { rows } = await client.query<{
+    status: SubscriptionStatus;
+    trial_ends_at: Date | null;
+    paid_until: string | null;
+  }>('SELECT status, trial_ends_at, paid_until FROM subscriptions');
+  const sub = rows[0];
+  if (!sub) return null;
+  const access = subscriptionAccess(
+    {
+      status: sub.status,
+      trialEndsAt: sub.trial_ends_at?.toISOString() ?? null,
+      paidUntil: sub.paid_until,
+    },
+    new Date(Date.now()),
+  );
+  if (access.allowed) return null;
+  return new SubscriptionInactiveError(
+    `${ACCESS_LABELS[access.reason]} : l'accès à PHARVO est bloqué. Contactez l'équipe PHARVO (WhatsApp ou +221 77 887 78 61) pour activer votre abonnement.`,
+  );
 }

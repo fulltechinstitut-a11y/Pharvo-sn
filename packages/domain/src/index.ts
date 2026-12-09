@@ -6,3 +6,4 @@ export * from './permissions';
 export * from './stock';
 export * from './reception';
 export * from './sales';
+export * from './platform';

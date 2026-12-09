@@ -1,0 +1,929 @@
+import {
+  ACCESS_LABELS,
+  PLAN_KEYS,
+  PLAN_LABELS,
+  type AccessReason,
+  type PlanKey,
+  type SignupStatus,
+  type SubscriptionStatus,
+} from '@pharvo/domain';
+import QRCode from 'qrcode';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError } from '../api';
+import {
+  Badge,
+  Button,
+  Card,
+  ErrorBox,
+  Field,
+  formatDate,
+  inputClass,
+  Modal,
+  Notice,
+  PageHeader,
+  ReasonModal,
+  useAction,
+  useResource,
+} from '../ui';
+
+// --- Client de l'API d'administration : session distincte de celle des officines -------------
+
+const TOKEN_KEY = 'pharvo.platform.session';
+export const adminToken = {
+  get: () => sessionStorage.getItem(TOKEN_KEY),
+  set: (t: string) => sessionStorage.setItem(TOKEN_KEY, t),
+  clear: () => sessionStorage.removeItem(TOKEN_KEY),
+};
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const token = adminToken.get();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: {
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, 'network', 'Serveur injoignable. Vérifiez la connexion.');
+  }
+  const text = await res.text();
+  const data: unknown = text ? JSON.parse(text) : undefined;
+  if (!res.ok) {
+    const err = (data ?? {}) as { code?: string; message?: string };
+    throw new ApiError(res.status, err.code ?? 'error', err.message ?? `Erreur ${res.status}`);
+  }
+  return data as T;
+}
+
+interface Me {
+  email: string;
+  fullName: string;
+  mfaVerified: boolean;
+  mfaEnrolled: boolean;
+  mustChangePassword: boolean;
+}
+
+interface Signup {
+  id: string;
+  pharmacyName: string;
+  city: string;
+  address: string | null;
+  ownerFullName: string;
+  email: string;
+  phone: string;
+  ownerLogin: string;
+  plan: PlanKey;
+  message: string | null;
+  status: SignupStatus;
+  createdAt: string;
+  decidedAt: string | null;
+  decidedByName: string | null;
+  decisionReason: string | null;
+}
+
+interface TenantRow {
+  id: string;
+  name: string;
+  createdAt: string;
+  ownerName: string | null;
+  ownerLogin: string | null;
+  activeDevices: number;
+  lastActivityAt: string | null;
+  subscription: {
+    plan: PlanKey;
+    status: SubscriptionStatus;
+    trialEndsAt: string | null;
+    paidUntil: string | null;
+    access: { allowed: boolean; reason: AccessReason };
+  } | null;
+}
+
+interface Approval {
+  tenantId: string;
+  ownerLogin: string;
+  temporaryPassword: string;
+  deviceId: string;
+  deviceSecret: string;
+  trialEndsAt: string;
+}
+
+// --- Connexion --------------------------------------------------------------------------------
+
+type Phase =
+  | { name: 'loading' }
+  | { name: 'login' }
+  | { name: 'mfa'; enrolled: boolean }
+  | { name: 'password' }
+  | { name: 'ready'; me: Me };
+
+/** Espace d'administration PHARVO (ADR-0010), à l'adresse /#/admin du back-office. */
+export function AdminApp() {
+  const [phase, setPhase] = useState<Phase>({ name: 'loading' });
+
+  const refresh = async () => {
+    if (!adminToken.get()) return setPhase({ name: 'login' });
+    try {
+      const me = await call<Me>('GET', '/platform/auth/me');
+      if (!me.mfaVerified) setPhase({ name: 'mfa', enrolled: me.mfaEnrolled });
+      else if (me.mustChangePassword) setPhase({ name: 'password' });
+      else setPhase({ name: 'ready', me });
+    } catch {
+      adminToken.clear();
+      setPhase({ name: 'login' });
+    }
+  };
+  useEffect(() => {
+    void refresh();
+  }, []);
+
+  const logout = async () => {
+    await call('POST', '/platform/auth/logout').catch(() => undefined);
+    adminToken.clear();
+    setPhase({ name: 'login' });
+  };
+
+  if (phase.name === 'loading') return <div className="p-8 text-slate-500">Chargement…</div>;
+  if (phase.name === 'ready') return <Dashboard me={phase.me} onLogout={() => void logout()} />;
+  return (
+    <div className="grid min-h-dvh place-items-center bg-slate-100 p-3">
+      <div className="w-full max-w-sm space-y-4 rounded-lg bg-white p-5 shadow-xl ring-1 ring-slate-200 sm:p-7">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-pharvo-700">
+            Administration PHARVO
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            Réservé à l’équipe PHARVO. Les officines se connectent sur la page habituelle.
+          </p>
+        </div>
+        {phase.name === 'login' && <AdminLogin onDone={() => void refresh()} />}
+        {phase.name === 'mfa' && (
+          <AdminMfa
+            enrolled={phase.enrolled}
+            onDone={() => void refresh()}
+            onCancel={() => void logout()}
+          />
+        )}
+        {phase.name === 'password' && <AdminPassword onDone={() => void refresh()} />}
+      </div>
+    </div>
+  );
+}
+
+function AdminLogin({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, error, run } = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const r = await call<{ token: string }>('POST', '/platform/auth/login', { email, password });
+      adminToken.set(r.token);
+      onDone();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <h1 className="text-xl font-semibold">Connexion</h1>
+      <Field label="E-mail">
+        <input
+          type="email"
+          autoComplete="username"
+          className={inputClass}
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+      </Field>
+      <Field label="Mot de passe">
+        <input
+          type="password"
+          autoComplete="current-password"
+          className={inputClass}
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </Field>
+      <ErrorBox error={error} />
+      <Button type="submit" className="w-full py-2" disabled={busy}>
+        Se connecter
+      </Button>
+    </form>
+  );
+}
+
+function AdminMfa({
+  enrolled,
+  onDone,
+  onCancel,
+}: {
+  enrolled: boolean;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [qr, setQr] = useState<{ img: string; secret: string } | null>(null);
+  const [code, setCode] = useState('');
+  const { busy, error, run } = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      await call('POST', '/platform/auth/mfa/verify', { code });
+      onDone();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <h1 className="text-xl font-semibold">Double authentification</h1>
+      {!enrolled && !qr && (
+        <>
+          <p className="text-sm text-slate-600">
+            Première connexion : enregistrez PHARVO dans une application d’authentification (Google
+            Authenticator, Microsoft Authenticator…).
+          </p>
+          <Button
+            className="w-full"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const s = await call<{ secret: string; uri: string }>(
+                  'POST',
+                  '/platform/auth/mfa/setup',
+                );
+                setQr({
+                  img: await QRCode.toDataURL(s.uri, { margin: 1, width: 200 }),
+                  secret: s.secret,
+                });
+              })
+            }
+          >
+            Afficher le code QR
+          </Button>
+        </>
+      )}
+      {qr && (
+        <div className="space-y-2 text-center">
+          <img
+            src={qr.img}
+            alt="Code QR de double authentification"
+            className="mx-auto h-48 w-48"
+          />
+          <p className="break-all text-xs text-slate-500">Clé manuelle : {qr.secret}</p>
+        </div>
+      )}
+      {(enrolled || qr) && (
+        <Field label="Code à 6 chiffres">
+          <input
+            className={inputClass}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6}"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.trim())}
+          />
+        </Field>
+      )}
+      <ErrorBox error={error} />
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={onCancel}>
+          Annuler
+        </Button>
+        {(enrolled || qr) && (
+          <Button type="submit" className="flex-1" disabled={busy || code.length !== 6}>
+            Valider
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function AdminPassword({ onDone }: { onDone: () => void }) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const { busy, error, setError, run } = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (next !== confirm) return setError('Les deux nouveaux mots de passe sont différents');
+    void run(async () => {
+      await call('POST', '/platform/auth/password', { current, next });
+      onDone();
+    });
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <h1 className="text-xl font-semibold">Nouveau mot de passe</h1>
+      <p className="text-sm text-slate-600">
+        Remplacez le mot de passe provisoire par un mot de passe connu de vous seule (10 caractères
+        minimum).
+      </p>
+      <Field label="Mot de passe provisoire">
+        <input
+          type="password"
+          autoComplete="current-password"
+          className={inputClass}
+          required
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      </Field>
+      <Field label="Nouveau mot de passe">
+        <input
+          type="password"
+          autoComplete="new-password"
+          className={inputClass}
+          required
+          minLength={10}
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+        />
+      </Field>
+      <Field label="Confirmer">
+        <input
+          type="password"
+          autoComplete="new-password"
+          className={inputClass}
+          required
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
+      </Field>
+      <ErrorBox error={error} />
+      <Button type="submit" className="w-full py-2" disabled={busy}>
+        Enregistrer
+      </Button>
+    </form>
+  );
+}
+
+// --- Tableau de bord --------------------------------------------------------------------------
+
+function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
+  const [tab, setTab] = useState<'signups' | 'tenants'>('signups');
+  return (
+    <div className="min-h-dvh bg-slate-50">
+      <header className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-white">
+        <img src="/logo.png" alt="" className="h-8 w-8 rounded" />
+        <span className="font-semibold">Administration PHARVO</span>
+        <span className="ml-auto truncate text-sm opacity-80">{me.fullName}</span>
+        <Button variant="secondary" onClick={onLogout}>
+          Déconnexion
+        </Button>
+      </header>
+      <nav className="flex gap-1 border-b border-slate-200 bg-white px-3" aria-label="Sections">
+        {(
+          [
+            ['signups', 'Demandes d’inscription'],
+            ['tenants', 'Officines et abonnements'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={tab === id ? 'page' : undefined}
+            onClick={() => setTab(id)}
+            className={`border-b-2 px-3 py-3 text-sm font-medium ${
+              tab === id
+                ? 'border-pharvo-600 text-pharvo-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <main className="mx-auto max-w-5xl p-3 sm:p-6">
+        {tab === 'signups' ? <Signups /> : <Tenants />}
+      </main>
+    </div>
+  );
+}
+
+const SIGNUP_BADGE: Record<SignupStatus, ReactNode> = {
+  pending: <Badge tone="amber">En attente</Badge>,
+  approved: <Badge tone="green">Validée</Badge>,
+  rejected: <Badge tone="red">Refusée</Badge>,
+};
+
+function Signups() {
+  const [status, setStatus] = useState<SignupStatus | ''>('pending');
+  const { data, error, reload } = useResource(
+    () => call<Signup[]>('GET', `/platform/signups${status ? `?status=${status}` : ''}`),
+    [status],
+  );
+  const [approving, setApproving] = useState<Signup | null>(null);
+  const [rejecting, setRejecting] = useState<Signup | null>(null);
+
+  return (
+    <>
+      <PageHeader
+        title="Demandes d’inscription"
+        subtitle="Vérifiez chaque officine (appel au titulaire, autorisation d’exercer) avant de valider. La validation crée l’officine et démarre l’essai gratuit."
+      />
+      <div className="mb-4 flex flex-wrap gap-2">
+        {(
+          [
+            ['pending', 'En attente'],
+            ['approved', 'Validées'],
+            ['rejected', 'Refusées'],
+            ['', 'Toutes'],
+          ] as const
+        ).map(([v, label]) => (
+          <Button
+            key={label}
+            variant={status === v ? 'primary' : 'secondary'}
+            onClick={() => setStatus(v)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      <ErrorBox error={error} />
+      {data && data.length === 0 && (
+        <p className="rounded-lg bg-white p-8 text-center text-slate-500 ring-1 ring-slate-200">
+          Aucune demande.
+        </p>
+      )}
+      <div className="grid gap-3 md:grid-cols-2">
+        {data?.map((s) => (
+          <Card key={s.id} className="space-y-2 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-semibold">{s.pharmacyName}</div>
+                <div className="text-sm text-slate-500">
+                  {s.city}
+                  {s.address ? ` · ${s.address}` : ''}
+                </div>
+              </div>
+              {SIGNUP_BADGE[s.status]}
+            </div>
+            <dl className="grid grid-cols-[7rem_1fr] gap-x-2 gap-y-1 text-sm">
+              <dt className="text-slate-500">Titulaire</dt>
+              <dd>{s.ownerFullName}</dd>
+              <dt className="text-slate-500">Téléphone</dt>
+              <dd>
+                <a className="text-pharvo-700 underline" href={`tel:${s.phone.replace(/\s/g, '')}`}>
+                  {s.phone}
+                </a>
+              </dd>
+              <dt className="text-slate-500">E-mail</dt>
+              <dd className="break-all">
+                <a className="text-pharvo-700 underline" href={`mailto:${s.email}`}>
+                  {s.email}
+                </a>
+              </dd>
+              <dt className="text-slate-500">Identifiant</dt>
+              <dd className="font-mono">{s.ownerLogin}</dd>
+              <dt className="text-slate-500">Forfait</dt>
+              <dd>{PLAN_LABELS[s.plan]}</dd>
+              <dt className="text-slate-500">Reçue le</dt>
+              <dd>{formatDate(s.createdAt)}</dd>
+              {s.decidedAt && (
+                <>
+                  <dt className="text-slate-500">Décision</dt>
+                  <dd>
+                    {formatDate(s.decidedAt)} par {s.decidedByName}
+                    {s.decisionReason ? ` — ${s.decisionReason}` : ''}
+                  </dd>
+                </>
+              )}
+            </dl>
+            {s.message && (
+              <p className="rounded bg-slate-50 p-2 text-sm text-slate-700">{s.message}</p>
+            )}
+            {s.status === 'pending' && (
+              <div className="flex gap-2 pt-1">
+                <Button className="flex-1" onClick={() => setApproving(s)}>
+                  Valider
+                </Button>
+                <Button variant="secondary" className="flex-1" onClick={() => setRejecting(s)}>
+                  Refuser
+                </Button>
+              </div>
+            )}
+          </Card>
+        ))}
+      </div>
+      {approving && (
+        <ApproveModal
+          signup={approving}
+          onClose={() => {
+            setApproving(null);
+            reload();
+          }}
+        />
+      )}
+      {rejecting && (
+        <ReasonModal
+          title={`Refuser la demande de ${rejecting.pharmacyName}`}
+          description="Le motif reste dans le journal de l’administration. Pensez à prévenir le demandeur."
+          confirmLabel="Refuser"
+          danger
+          onClose={() => setRejecting(null)}
+          onConfirm={async (reason) => {
+            await call('POST', `/platform/signups/${rejecting.id}/reject`, { reason });
+            setRejecting(null);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function ApproveModal({ signup, onClose }: { signup: Signup; onClose: () => void }) {
+  const [login, setLogin] = useState(signup.ownerLogin);
+  const [result, setResult] = useState<Approval | null>(null);
+  const [copied, setCopied] = useState(false);
+  const { busy, error, run } = useAction();
+
+  if (result) {
+    const text = [
+      `PHARVO — accès de ${signup.pharmacyName}`,
+      `Adresse : https://pharvo-backoffice.vercel.app`,
+      `Identifiant du poste : ${result.deviceId}`,
+      `Secret du poste : ${result.deviceSecret}`,
+      `Identifiant : ${result.ownerLogin}`,
+      `Mot de passe provisoire : ${result.temporaryPassword}`,
+      `Essai gratuit jusqu’au : ${formatDate(result.trialEndsAt)}`,
+    ].join('\n');
+    return (
+      <Modal title="Officine créée" onClose={onClose} wide>
+        <Notice>
+          Ces accès ne s’afficheront <strong>qu’une seule fois</strong>. Transmettez-les au
+          titulaire par un canal sûr (en personne ou par téléphone de préférence). À sa première
+          connexion, il active la double authentification et choisit son propre mot de passe.
+        </Notice>
+        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-slate-900 p-3 text-sm text-white">
+          {text}
+        </pre>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}
+          >
+            {copied ? 'Copié' : 'Copier'}
+          </Button>
+          <Button onClick={onClose}>J’ai transmis les accès</Button>
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={`Valider ${signup.pharmacyName}`} onClose={onClose}>
+      <p className="text-sm text-slate-600">
+        L’officine, le compte titulaire de {signup.ownerFullName} et un premier poste back-office
+        seront créés. L’essai gratuit de 15 jours démarre maintenant (forfait envisagé :{' '}
+        {PLAN_LABELS[signup.plan]}).
+      </p>
+      <Field label="Identifiant du titulaire" hint="Modifiable si celui demandé ne convient pas.">
+        <input
+          className={inputClass}
+          value={login}
+          onChange={(e) => setLogin(e.target.value.toLowerCase())}
+        />
+      </Field>
+      <ErrorBox error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose} disabled={busy}>
+          Annuler
+        </Button>
+        <Button
+          disabled={busy || login.length < 3}
+          onClick={() =>
+            void run(async () =>
+              setResult(
+                await call<Approval>('POST', `/platform/signups/${signup.id}/approve`, {
+                  ownerLogin: login,
+                }),
+              ),
+            )
+          }
+        >
+          {busy ? 'Création…' : 'Valider et créer l’officine'}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function accessBadge(t: TenantRow) {
+  if (!t.subscription) return <Badge tone="slate">Pilote (sans abonnement)</Badge>;
+  const r = t.subscription.access.reason;
+  return (
+    <Badge tone={r === 'paid' ? 'green' : r === 'trial' ? 'teal' : 'red'}>{ACCESS_LABELS[r]}</Badge>
+  );
+}
+
+type TenantAction = 'extend' | 'activate' | 'suspend' | 'resume' | 'history';
+
+function Tenants() {
+  const { data, error, reload } = useResource(() => call<TenantRow[]>('GET', '/platform/tenants'));
+  const [action, setAction] = useState<{ tenant: TenantRow; kind: TenantAction } | null>(null);
+  const close = () => {
+    setAction(null);
+    reload();
+  };
+  const post = (tenant: TenantRow, body: unknown) =>
+    call('POST', `/platform/tenants/${tenant.id}/subscription`, body);
+
+  return (
+    <>
+      <PageHeader
+        title="Officines et abonnements"
+        subtitle="À la fin de l’essai ou d’une période payée, l’accès de l’officine est bloqué jusqu’à l’enregistrement d’un paiement. Paiement en ligne : pas encore disponible ; les paiements reçus se saisissent ici."
+      />
+      <ErrorBox error={error} />
+      <div className="grid gap-3 md:grid-cols-2">
+        {data?.map((t) => (
+          <Card key={t.id} className="space-y-2 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{t.name}</div>
+                <div className="text-sm text-slate-500">
+                  {t.ownerName ?? '—'} {t.ownerLogin ? `(${t.ownerLogin})` : ''}
+                </div>
+              </div>
+              {accessBadge(t)}
+            </div>
+            <dl className="grid grid-cols-[8rem_1fr] gap-x-2 gap-y-1 text-sm">
+              {t.subscription && (
+                <>
+                  <dt className="text-slate-500">Forfait</dt>
+                  <dd>{PLAN_LABELS[t.subscription.plan]}</dd>
+                  {t.subscription.status === 'trial' && (
+                    <>
+                      <dt className="text-slate-500">Fin d’essai</dt>
+                      <dd>{formatDate(t.subscription.trialEndsAt)}</dd>
+                    </>
+                  )}
+                  {t.subscription.paidUntil && (
+                    <>
+                      <dt className="text-slate-500">Payé jusqu’au</dt>
+                      <dd>{t.subscription.paidUntil.split('-').reverse().join('/')}</dd>
+                    </>
+                  )}
+                </>
+              )}
+              <dt className="text-slate-500">Postes actifs</dt>
+              <dd>{t.activeDevices}</dd>
+              <dt className="text-slate-500">Dernière activité</dt>
+              <dd>{t.lastActivityAt ? formatDate(t.lastActivityAt) : 'Jamais'}</dd>
+              <dt className="text-slate-500">Créée le</dt>
+              <dd>{formatDate(t.createdAt)}</dd>
+            </dl>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button onClick={() => setAction({ tenant: t, kind: 'activate' })}>
+                Enregistrer un paiement
+              </Button>
+              {t.subscription?.status === 'trial' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setAction({ tenant: t, kind: 'extend' })}
+                >
+                  Prolonger l’essai
+                </Button>
+              )}
+              {t.subscription && t.subscription.status !== 'suspended' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setAction({ tenant: t, kind: 'suspend' })}
+                >
+                  Suspendre
+                </Button>
+              )}
+              {t.subscription?.status === 'suspended' && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setAction({ tenant: t, kind: 'resume' })}
+                >
+                  Rétablir
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => setAction({ tenant: t, kind: 'history' })}>
+                Historique
+              </Button>
+            </div>
+          </Card>
+        ))}
+      </div>
+
+      {action?.kind === 'activate' && (
+        <ActivateModal
+          tenant={action.tenant}
+          onClose={close}
+          onSubmit={(b) => post(action.tenant, b)}
+        />
+      )}
+      {action?.kind === 'extend' && (
+        <ExtendModal
+          tenant={action.tenant}
+          onClose={close}
+          onSubmit={(b) => post(action.tenant, b)}
+        />
+      )}
+      {(action?.kind === 'suspend' || action?.kind === 'resume') && (
+        <ReasonModal
+          title={`${action.kind === 'suspend' ? 'Suspendre' : 'Rétablir'} ${action.tenant.name}`}
+          description={
+            action.kind === 'suspend'
+              ? 'Plus aucun compte de cette officine ne pourra se connecter jusqu’au rétablissement.'
+              : 'L’officine retrouve son accès selon son essai ou sa période payée.'
+          }
+          confirmLabel={action.kind === 'suspend' ? 'Suspendre' : 'Rétablir'}
+          danger={action.kind === 'suspend'}
+          onClose={() => setAction(null)}
+          onConfirm={async (reason) => {
+            await post(action.tenant, { action: action.kind, reason });
+            close();
+          }}
+        />
+      )}
+      {action?.kind === 'history' && (
+        <HistoryModal tenant={action.tenant} onClose={() => setAction(null)} />
+      )}
+    </>
+  );
+}
+
+function ActivateModal({
+  tenant,
+  onClose,
+  onSubmit,
+}: {
+  tenant: TenantRow;
+  onClose: () => void;
+  onSubmit: (body: unknown) => Promise<unknown>;
+}) {
+  const [plan, setPlan] = useState<PlanKey>(tenant.subscription?.plan ?? 'dispensation');
+  const [paidUntil, setPaidUntil] = useState('');
+  const [paymentRef, setPaymentRef] = useState('');
+  const [amount, setAmount] = useState('');
+  const { busy, error, run } = useAction();
+  return (
+    <Modal title={`Paiement reçu — ${tenant.name}`} onClose={onClose}>
+      <p className="text-sm text-slate-600">
+        Saisissez un paiement réellement reçu (Wave, Orange Money, virement, espèces). L’accès est
+        ouvert jusqu’à la date indiquée incluse.
+      </p>
+      <Field label="Forfait">
+        <select
+          className={inputClass}
+          value={plan}
+          onChange={(e) => setPlan(e.target.value as PlanKey)}
+        >
+          {PLAN_KEYS.map((p) => (
+            <option key={p} value={p}>
+              {PLAN_LABELS[p]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Accès payé jusqu’au">
+        <input
+          type="date"
+          className={inputClass}
+          value={paidUntil}
+          onChange={(e) => setPaidUntil(e.target.value)}
+        />
+      </Field>
+      <Field label="Montant reçu (F CFA)">
+        <input
+          inputMode="numeric"
+          className={inputClass}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
+        />
+      </Field>
+      <Field label="Référence du paiement" hint="Ex. référence Wave, n° de virement, reçu.">
+        <input
+          className={inputClass}
+          value={paymentRef}
+          onChange={(e) => setPaymentRef(e.target.value)}
+        />
+      </Field>
+      <ErrorBox error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>
+          Annuler
+        </Button>
+        <Button
+          disabled={busy || !paidUntil || !paymentRef.trim() || amount === ''}
+          onClick={() =>
+            void run(async () => {
+              await onSubmit({
+                action: 'activate',
+                plan,
+                paidUntil,
+                paymentRef,
+                amountXof: Number(amount),
+              });
+              onClose();
+            })
+          }
+        >
+          Enregistrer
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function ExtendModal({
+  tenant,
+  onClose,
+  onSubmit,
+}: {
+  tenant: TenantRow;
+  onClose: () => void;
+  onSubmit: (body: unknown) => Promise<unknown>;
+}) {
+  const [days, setDays] = useState('7');
+  const [reason, setReason] = useState('');
+  const { busy, error, run } = useAction();
+  return (
+    <Modal title={`Prolonger l’essai — ${tenant.name}`} onClose={onClose}>
+      <Field label="Nombre de jours (1 à 60)">
+        <input
+          inputMode="numeric"
+          className={inputClass}
+          value={days}
+          onChange={(e) => setDays(e.target.value.replace(/\D/g, ''))}
+        />
+      </Field>
+      <Field label="Motif">
+        <textarea
+          className={inputClass}
+          rows={2}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        />
+      </Field>
+      <ErrorBox error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onClose}>
+          Annuler
+        </Button>
+        <Button
+          disabled={busy || !days || reason.trim().length < 3}
+          onClick={() =>
+            void run(async () => {
+              await onSubmit({ action: 'extend_trial', days: Number(days), reason });
+              onClose();
+            })
+          }
+        >
+          Prolonger
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+const EVENT_LABELS: Record<string, string> = {
+  'trial.started': 'Essai démarré',
+  'subscription.extend_trial': 'Essai prolongé',
+  'subscription.activate': 'Paiement enregistré',
+  'subscription.suspend': 'Suspension',
+  'subscription.resume': 'Rétablissement',
+};
+
+function HistoryModal({ tenant, onClose }: { tenant: TenantRow; onClose: () => void }) {
+  const { data, error } = useResource(() =>
+    call<
+      {
+        event: string;
+        detail: Record<string, unknown>;
+        createdAt: string;
+        adminName: string | null;
+      }[]
+    >('GET', `/platform/tenants/${tenant.id}/subscription-events`),
+  );
+  return (
+    <Modal title={`Historique — ${tenant.name}`} onClose={onClose} wide>
+      <ErrorBox error={error} />
+      {data?.length === 0 && <p className="text-sm text-slate-500">Aucun événement.</p>}
+      <ul className="divide-y divide-slate-100 text-sm">
+        {data?.map((e, i) => (
+          <li key={i} className="py-2">
+            <div className="font-medium">{EVENT_LABELS[e.event] ?? e.event}</div>
+            <div className="text-slate-500">
+              {formatDate(e.createdAt)} · {e.adminName ?? 'Système'}
+            </div>
+            <div className="text-slate-600">
+              {Object.entries(e.detail)
+                .map(([k, v]) => `${k} : ${String(v)}`)
+                .join(' · ')}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}

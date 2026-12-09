@@ -27,6 +27,12 @@ function AuthLayout({
         <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}
         <div className="mt-6">{children}</div>
+        <p className="mt-6 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
+          Votre officine n’utilise pas encore PHARVO ?{' '}
+          <a href="#/inscription" className="font-medium text-pharvo-700 underline">
+            Inscrire mon officine
+          </a>
+        </p>
       </div>
     </div>
   );
