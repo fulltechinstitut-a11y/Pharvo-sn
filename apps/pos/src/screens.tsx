@@ -22,7 +22,7 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
   return (
     <Panel
       title="Enregistrer ce poste de caisse"
-      subtitle="Le titulaire enregistre le poste dans le back-office (menu Postes, type « Poste de caisse ») et vous communique son identifiant et son secret."
+      subtitle="Le titulaire enregistre le poste dans le back-office (menu Postes, type « Poste de caisse ») et vous communique son identifiant et son secret. Ce ne sont ni un nom ni un e-mail, mais deux codes, à saisir une seule fois."
     >
       <form onSubmit={submit} className="space-y-4">
         <label className="block">
@@ -33,6 +33,9 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
             className={inputClass}
             value={id}
             onChange={(e) => setId(e.target.value)}
+            placeholder="ex. 3f2a9c1e-7b4d-4e8a-9f10-2c6d8e4b1a57"
+            autoComplete="off"
+            spellCheck={false}
             required
             autoFocus
           />
@@ -44,6 +47,8 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
             type="password"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
+            placeholder="Code secret de 43 caractères"
+            autoComplete="off"
             required
           />
         </label>
