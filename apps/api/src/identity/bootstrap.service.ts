@@ -1,0 +1,65 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { randomToken } from '../common/crypto';
+import { DatabaseService } from '../database/database.service';
+import { TenantsService } from '../tenants/tenants.service';
+import { DevicesService } from './devices.service';
+import { UsersService } from './users.service';
+
+export interface BootstrapResult {
+  tenantId: string;
+  owner: { id: string; login: string; temporaryPassword: string };
+  device: { id: string; secret: string };
+}
+
+/**
+ * Amorçage d'une officine (opération de plateforme, hors API publique) :
+ * officine, compte titulaire et premier poste back-office.
+ * Les identifiants ne sont affichés qu'une seule fois.
+ */
+@Injectable()
+export class BootstrapService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly tenants: TenantsService,
+    private readonly users: UsersService,
+    private readonly devices: DevicesService,
+  ) {}
+
+  async bootstrap(input: {
+    pharmacyName: string;
+    ownerFullName: string;
+    ownerLogin: string;
+    deviceName?: string;
+  }): Promise<BootstrapResult> {
+    const tenant = await this.tenants.create(input.pharmacyName);
+    const actor = { tenantId: tenant.id, userId: randomUUID(), deviceId: randomUUID() };
+    const temporaryPassword = `${randomToken(12)}A7`;
+
+    return this.db.withTenant(tenant.id, async (client) => {
+      const owner = await this.users.createWith(
+        actor,
+        {
+          id: actor.userId,
+          fullName: input.ownerFullName,
+          login: input.ownerLogin,
+          password: temporaryPassword,
+          isOwner: true,
+        },
+        client,
+      );
+      const { device, secret } = await this.devices.registerWith(
+        client,
+        actor,
+        input.deviceName ?? 'Back-office principal',
+        'backoffice',
+        actor.deviceId,
+      );
+      return {
+        tenantId: tenant.id,
+        owner: { id: owner.id, login: owner.login, temporaryPassword },
+        device: { id: device.id, secret },
+      };
+    });
+  }
+}

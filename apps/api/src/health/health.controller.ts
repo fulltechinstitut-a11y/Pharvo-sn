@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { Public } from '../identity/decorators';
 import { DatabaseService } from '../database/database.service';
 
 export interface HealthReport {
@@ -8,6 +9,7 @@ export interface HealthReport {
   timezone: string;
 }
 
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly db: DatabaseService) {}

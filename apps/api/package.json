@@ -5,28 +5,32 @@
   "description": "API métier PHARVO (NestJS + Fastify)",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "dev": "tsx watch src/main.ts",
+    "dev": "node --env-file-if-exists=../../.env --watch -r @swc-node/register src/main.ts",
     "start": "node dist/main.js",
     "lint": "eslint src test scripts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "tsx scripts/migrate.ts"
+    "db:migrate": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/migrate.ts",
+    "tenant:bootstrap": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/bootstrap-tenant.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",
     "@nestjs/platform-fastify": "^11.0.0",
+    "@node-rs/argon2": "^2.2.2",
     "@pharvo/domain": "workspace:*",
+    "otpauth": "^9.6.0",
     "pg": "^8.13.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@nestjs/testing": "^11.0.0",
+    "@swc-node/register": "^1.12.1",
     "@swc/core": "^1.10.1",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.11.10",
-    "tsx": "^4.19.2",
     "unplugin-swc": "^1.5.1",
     "vitest": "^3.0.0"
   }

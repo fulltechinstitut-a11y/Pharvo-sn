@@ -9,9 +9,11 @@
 
 ```bash
 pnpm install
-cp .env.example .env
+cp .env.example .env   # puis renseigner MFA_ENCRYPTION_KEY
 pnpm db:up          # PostgreSQL + Redis
 pnpm db:migrate
+# Créer une officine de test (affiche une seule fois le mot de passe et le secret du poste)
+pnpm --filter @pharvo/api tenant:bootstrap --name "Pharmacie test" --owner-name "Titulaire Test" --owner-login titulaire
 pnpm dev            # API :3000 · caisse :5173 · back-office :5174
 ```
 
