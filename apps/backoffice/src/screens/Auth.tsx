@@ -44,27 +44,35 @@ export function DeviceSetup({ onDone }: { onDone: () => void }) {
   return (
     <AuthLayout
       title="Enregistrer ce poste"
-      subtitle="Seul un poste enregistré par le titulaire peut ouvrir une session. Saisissez une fois l'identifiant et le secret de ce poste."
+      subtitle="À faire une seule fois sur cet appareil. Ce ne sont ni votre nom ni votre e-mail : ce sont deux codes que le titulaire obtient en enregistrant l'appareil (menu « Postes »)."
     >
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Identifiant du poste">
+        <Field
+          label="Identifiant du poste"
+          hint="Code de 36 caractères : chiffres, lettres a à f et tirets."
+        >
           <input
             className={inputClass}
             value={id}
             onChange={(e) => setId(e.target.value)}
+            placeholder="ex. 3f2a9c1e-7b4d-4e8a-9f10-2c6d8e4b1a57"
+            autoComplete="off"
+            spellCheck={false}
             required
             autoFocus
           />
         </Field>
         <Field
           label="Secret du poste"
-          hint="Affiché une seule fois lors de l'enregistrement du poste."
+          hint="Code de lettres, chiffres, « - » et « _ », affiché une seule fois au titulaire. Copiez-le sans espace."
         >
           <input
             className={inputClass}
             type="password"
             value={secret}
             onChange={(e) => setSecret(e.target.value)}
+            placeholder="Code secret de 43 caractères"
+            autoComplete="off"
             required
           />
         </Field>
@@ -114,20 +122,25 @@ export function Login({
   return (
     <AuthLayout
       title="Connexion"
-      subtitle="Chaque action est signée de votre nom : n'utilisez jamais le compte d'un collègue."
+      subtitle="Saisissez VOTRE identifiant et VOTRE mot de passe personnels (pas les codes du poste). Chaque action est signée de votre nom : n'utilisez jamais le compte d'un collègue."
     >
       <form onSubmit={submit} className="space-y-4">
-        <Field label="Identifiant">
+        <Field
+          label="Votre identifiant"
+          hint="Donné par le titulaire à la création de votre compte."
+        >
           <input
             className={inputClass}
             value={login}
             onChange={(e) => setLogin(e.target.value)}
+            placeholder="ex. fatou.sarr (pas l'identifiant du poste)"
+            autoCapitalize="none"
             autoComplete="username"
             required
             autoFocus
           />
         </Field>
-        <Field label="Mot de passe">
+        <Field label="Votre mot de passe">
           <input
             className={inputClass}
             type="password"
@@ -136,6 +149,7 @@ export function Login({
               setPassword(e.target.value);
               setError(null);
             }}
+            placeholder="Votre mot de passe personnel"
             autoComplete="current-password"
             required
           />
