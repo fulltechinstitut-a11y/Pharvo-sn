@@ -40,7 +40,17 @@ compatible : chaque réglage (`SET LOCAL ROLE`, `set_config(…, true)`, verrous
 ## Projet `pharvo-sn` (site vitrine)
 
 Variable de build : `VITE_BACKOFFICE_URL` = `https://pharvo-backoffice.vercel.app`.
-Si l'adresse de contact est connue : `VITE_CONTACT_EMAIL`.
+Variables facultatives (sinon, valeurs par défaut du code) :
+
+| Variable                                   | Rôle                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------- |
+| `VITE_CONTACT_EMAIL`, `VITE_CONTACT_PHONE` | Contacts publics de l'équipe PHARVO                                       |
+| `VITE_WHATSAPP_URL`                        | Lien WhatsApp Business affiché dans la section Support                    |
+| `VITE_WHATSAPP_NUMBER`                     | Numéro au format `221…` : candidature pionnière pré-remplie dans WhatsApp |
+| `VITE_SUPPORT_HOURS`                       | Horaires du support, à renseigner une fois l'organisation validée         |
+| `VITE_PRICE_TAX_NOTE`                      | Mention fiscale des prix (« HT », « TTC »), une fois confirmée            |
+
+La grille tarifaire est dans `apps/site/src/pricing.ts` (source unique des prix affichés).
 
 ## Ordre de mise en place
 

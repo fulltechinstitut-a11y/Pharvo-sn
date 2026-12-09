@@ -3,8 +3,19 @@
  * aucun chiffre client ni témoignage inventé tant que le pilote n'a pas eu lieu.
  */
 
-/** Adresse de contact pour les demandes de démo. À renseigner avant la mise en ligne. */
-export const CONTACT_EMAIL: string = import.meta.env.VITE_CONTACT_EMAIL ?? '';
+/** Contacts publics de l'équipe PHARVO (modifiables par variables de build Vercel). */
+export const CONTACT_EMAIL: string =
+  import.meta.env.VITE_CONTACT_EMAIL ?? 'fulltechinstitut@gmail.com';
+export const CONTACT_PHONE: string = import.meta.env.VITE_CONTACT_PHONE ?? '+221 77 887 78 61';
+/** Lien WhatsApp Business (sans message pré-rempli). */
+export const WHATSAPP_URL: string =
+  import.meta.env.VITE_WHATSAPP_URL ?? 'https://wa.me/message/6ANBZ2NHAKTXK1';
+/** Numéro WhatsApp au format international sans « + » : permet un message pré-rempli. */
+export const WHATSAPP_NUMBER: string = import.meta.env.VITE_WHATSAPP_NUMBER ?? '221778877861';
+/** Horaires du support : affichés seulement une fois l'organisation réelle validée. */
+export const SUPPORT_HOURS: string = import.meta.env.VITE_SUPPORT_HOURS ?? '';
+/** Mention fiscale des prix (« HT », « TTC »…) : vide tant qu'elle n'est pas confirmée. */
+export const PRICE_TAX_NOTE: string = import.meta.env.VITE_PRICE_TAX_NOTE ?? '';
 
 /** Adresse du back-office (bouton « Se connecter »). */
 export const BACKOFFICE_URL: string =
@@ -12,13 +23,17 @@ export const BACKOFFICE_URL: string =
 
 export const TAGLINE = 'La pharmacie maîtrisée. L’avenir connecté.';
 
+/** Slogan commercial officiel. */
+export const SLOGAN = 'Votre officine. Votre équipe. Votre contrôle.';
+
 export const ROTATING_WORDS = ['Chaque chiffre', 'Chaque vente', 'Chaque écart', 'Chaque lot'];
 
 export const NAV = [
   { href: '#modules', label: 'Fonctionnalités' },
-  { href: '#caisse', label: 'Caisse H24' },
+  { href: '#tarifs', label: 'Tarifs' },
+  { href: '#pionnieres', label: 'Officines pionnières' },
+  { href: '#support', label: 'Support' },
   { href: '#securite', label: 'Sécurité' },
-  { href: '#pilote', label: 'Pilote' },
   { href: '#faq', label: 'Questions' },
 ];
 
@@ -26,6 +41,8 @@ export interface Module {
   id: string;
   tab: string;
   title: string;
+  /** État réel : disponible aujourd'hui ou en développement. */
+  status: 'ok' | 'soon';
   points: string[];
   highlight: { value: string; label: string };
 }
@@ -33,6 +50,7 @@ export interface Module {
 export const MODULES: Module[] = [
   {
     id: 'caisse',
+    status: 'soon',
     tab: 'Encaisser',
     title: 'Une caisse ouverte H24, des responsabilités claires',
     points: [
@@ -44,6 +62,7 @@ export const MODULES: Module[] = [
   },
   {
     id: 'paiements',
+    status: 'soon',
     tab: 'Rapprocher',
     title: 'Tous les moyens de paiement, rapprochés séparément',
     points: [
@@ -55,28 +74,31 @@ export const MODULES: Module[] = [
   },
   {
     id: 'stock',
+    status: 'ok',
     tab: 'Stocker',
     title: 'Un stock que l’on peut expliquer, lot par lot',
     points: [
       'Numéro de lot, date de péremption, fournisseur et prix d’achat',
-      'Blocage à la vente des lots périmés',
-      'Réception fournisseur, inventaires et régularisations motivées',
+      'Lot périmé refusé à la réception et signalé en alerte',
+      'Réceptions fournisseurs, retours et régularisations motivées',
     ],
     highlight: { value: '0', label: 'modification de stock sans mouvement tracé' },
   },
   {
     id: 'equipes',
+    status: 'ok',
     tab: 'Organiser',
     title: 'Des équipes et des droits taillés pour votre officine',
     points: [
       'Groupes libres : matin, soir, nuit, week-end…',
       'Rôles prêts à l’emploi (pharmacien, chef d’équipe, caissier…) et modifiables',
-      'Limites par poste, horaire, période et montant, avec double validation',
+      'Limites par poste, horaire, période et montant',
     ],
     highlight: { value: '12', label: 'modules × 6 actions, réglables finement' },
   },
   {
     id: 'pilotage',
+    status: 'soon',
     tab: 'Piloter',
     title: 'Des indicateurs qui s’expliquent en un clic',
     points: [
@@ -88,6 +110,7 @@ export const MODULES: Module[] = [
   },
   {
     id: 'hors-ligne',
+    status: 'soon',
     tab: 'Continuer',
     title: 'Coupure Internet ou électrique : la vente continue',
     points: [
@@ -100,8 +123,8 @@ export const MODULES: Module[] = [
 ];
 
 export const STATS = [
-  { value: 'H24', label: 'Caisse disponible jour et nuit, équipe après équipe' },
-  { value: '6', label: 'Moyens de paiement rapprochés, dont Wave et Orange Money' },
+  { value: '0', label: 'Modification de stock sans mouvement tracé, lot par lot' },
+  { value: '12 × 6', label: 'Modules × actions pour régler finement les droits de chaque rôle' },
   { value: '100 %', label: 'Des opérations inscrites dans un journal infalsifiable' },
   { value: 'XOF', label: 'Pensé pour les officines du Sénégal, en franc CFA' },
 ];
@@ -110,9 +133,9 @@ export const PILLARS = [
   {
     eyebrow: 'Responsabilité',
     title: 'Fini les écarts de caisse sans responsable',
-    text: 'Lors d’une relève, l’équipe sortante compte, l’équipe entrante confirme. Un écart est daté, attribué et suivi jusqu’à sa résolution. Vous savez qui a encaissé quoi, et quand.',
-    cta: 'Voir la caisse H24',
-    href: '#caisse',
+    text: 'En développement : lors d’une relève, l’équipe sortante compte, l’équipe entrante confirme. Un écart est daté, attribué et suivi jusqu’à sa résolution. Vous saurez qui a encaissé quoi, et quand.',
+    cta: 'Voir les forfaits',
+    href: '#tarifs',
   },
   {
     eyebrow: 'Preuve',
@@ -130,7 +153,7 @@ export const SECURITY = [
   },
   {
     title: 'Comptes individuels',
-    text: 'Fini les comptes partagés. Chaque personne a son identifiant, son PIN de caisse et ses droits.',
+    text: 'Fini les comptes partagés. Chaque personne a son identifiant, son mot de passe ou son PIN de caisse, et ses droits.',
   },
   {
     title: 'Double authentification',
@@ -150,40 +173,66 @@ export const SECURITY = [
   },
 ];
 
-export const PILOT_STEPS = [
-  {
-    title: 'Échange',
-    text: 'Nous découvrons votre officine : équipes, horaires, moyens de paiement et outils actuels.',
-  },
-  {
-    title: 'Mise en place',
-    text: 'Création de votre officine, des comptes de l’équipe et des postes de caisse, avec vous.',
-  },
-  {
-    title: 'Accompagnement',
-    text: 'Démarrage en double tenue avec votre outil actuel, puis bascule quand vous êtes prêt.',
-  },
-];
-
+/** Questions fréquentes : réponses conformes à ce qui existe réellement aujourd'hui. */
 export const FAQ = [
   {
-    q: 'Faut-il installer un logiciel ?',
-    a: 'Non. PHARVO est une application web : un navigateur suffit, sur ordinateur ou tablette. Le poste de caisse reste utilisable en cas de coupure Internet.',
+    q: 'Quel forfait choisir pour ma pharmacie ?',
+    a: 'COMPTOIR convient à une petite officine avec 1 ou 2 postes. DISPENSATION, notre recommandation, convient dès que plusieurs collaborateurs se relaient. GARDE s’adresse aux officines à forte activité avec plusieurs comptoirs. RÉSEAU concerne plusieurs pharmacies. En cas de doute, contactez-nous : nous vous conseillons gratuitement.',
   },
   {
-    q: 'Que se passe-t-il pendant une coupure Internet ?',
-    a: 'Le poste de caisse continue d’enregistrer les ventes. Elles sont synchronisées au retour du réseau, sans doublon, et toute vente incertaine est signalée.',
+    q: 'Quelle est la différence entre COMPTOIR, DISPENSATION et GARDE ?',
+    a: 'Le nombre de postes simultanés (2, 4 ou 10) et la profondeur de l’organisation : DISPENSATION ajoute les équipes, les rôles personnalisés, la passation et les rapports ; GARDE ajoute le suivi renforcé de la caisse et les tableaux de bord avancés. Le tableau de comparaison indique ce qui est déjà disponible et ce qui est en développement.',
   },
   {
-    q: 'Puis-je limiter ce que fait chaque employé ?',
-    a: 'Oui. Vous définissez les droits par rôle et par équipe, avec des limites de montant, d’horaire et de poste. Certaines opérations peuvent exiger une seconde validation.',
+    q: 'Puis-je créer plusieurs utilisateurs ?',
+    a: 'Oui. Chaque employé a son propre compte, avec ses droits. Les comptes partagés sont exclus : chaque opération doit être rattachée à la personne qui l’a faite.',
   },
   {
-    q: 'Mes données sont-elles en sécurité ?',
-    a: 'Les données de chaque officine sont cloisonnées, les accès sont nominatifs et protégés, et chaque opération est inscrite dans un journal infalsifiable. Les règles de protection des données personnelles du Sénégal sont prises en compte.',
+    q: 'PHARVO facture-t-il chaque employé ?',
+    a: 'Non. Les utilisateurs et les équipes ne sont pas facturés individuellement, dans la limite d’un usage raisonnable. Le prix dépend du nombre de postes simultanés.',
   },
   {
-    q: 'Où en est PHARVO ?',
-    a: 'PHARVO est en cours de construction avec un pilote prévu auprès d’officines de Saint-Louis, avant une ouverture au reste du Sénégal.',
+    q: 'Que signifie un poste simultané ?',
+    a: 'Un poste est un appareil de travail (ordinateur, tablette…). Un poste simultané est une session de travail ouverte au même moment. Avec 4 postes, quatre appareils peuvent travailler en même temps, quel que soit le nombre d’employés. Un poste supplémentaire coûte 5 000 F par mois ou 50 000 F par an.',
+  },
+  {
+    q: 'Puis-je utiliser PHARVO sur plusieurs ordinateurs ?',
+    a: 'Oui. PHARVO est une application web : un navigateur suffit, sur ordinateur, tablette ou téléphone. Chaque appareil est autorisé une fois par le titulaire, puis apparaît dans la liste des postes, où il peut être retiré à tout moment.',
+  },
+  {
+    q: 'Puis-je passer d’un abonnement mensuel à annuel ?',
+    a: 'Oui, au renouvellement, selon les conditions du contrat. L’abonnement annuel équivaut à dix mensualités : deux mois offerts. Le prix ne change jamais pendant une période déjà payée.',
+  },
+  {
+    q: 'Les frais d’installation sont-ils obligatoires ?',
+    a: 'La mise en service (50 000 F) couvre le paramétrage, la création des comptes, la configuration des équipes et la formation initiale, réalisés avec vous par l’équipe PHARVO. Elle est offerte aux 30 premières officines pionnières.',
+  },
+  {
+    q: 'Comment contacter l’assistance ?',
+    a: 'Par WhatsApp, par téléphone, et par assistance à distance avec votre autorisation. Les coordonnées figurent dans la section Support.',
+  },
+  {
+    q: 'Comment mes données sont-elles protégées ?',
+    a: 'Les données de chaque officine sont isolées au niveau de la base de données. Les accès sont nominatifs, le titulaire est protégé par une double authentification, seuls les appareils autorisés peuvent se connecter, et chaque opération est inscrite dans un journal infalsifiable.',
+  },
+  {
+    q: 'Puis-je récupérer mes données si je quitte PHARVO ?',
+    a: 'Oui : vos données vous appartiennent et restent exportables selon les conditions du contrat. Les exports complets sont en cours de développement.',
+  },
+  {
+    q: 'PHARVO convient-il aux pharmacies avec plusieurs équipes ?',
+    a: 'Oui, c’est sa raison d’être. Les équipes du matin, du soir et de la nuit, les groupes et les droits par rôle sont déjà disponibles. La passation de caisse entre équipes est en développement.',
+  },
+  {
+    q: 'PHARVO peut-il accompagner plusieurs officines ?',
+    a: 'Oui, avec le forfait RÉSEAU, sur devis. Chaque officine dispose déjà de son espace séparé ; le pilotage centralisé de plusieurs pharmacies est en préparation.',
+  },
+  {
+    q: 'Comment devenir une pharmacie pionnière ?',
+    a: 'Remplissez le formulaire de la section Officines pionnières. Nous vous recontactons pour un premier échange. Le programme est limité aux 30 premières pharmacies partenaires.',
+  },
+  {
+    q: 'Où en est PHARVO aujourd’hui ?',
+    a: 'Les comptes, les équipes, les droits, le stock par lots et les réceptions fournisseurs sont opérationnels. La vente au comptoir, la caisse, la passation, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
   },
 ];
