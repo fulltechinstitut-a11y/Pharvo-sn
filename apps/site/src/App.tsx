@@ -12,7 +12,16 @@ import {
   STATS,
   TAGLINE,
 } from './content';
-import { Comparison, Legal, Pioneers, Pricing, Services, SoonBadge, Support } from './Offer';
+import {
+  Comparison,
+  Legal,
+  Pioneers,
+  Pricing,
+  Services,
+  SoonBadge,
+  Support,
+  signupUrl,
+} from './Offer';
 import { HandoverPreview, JournalPreview, SessionPreview } from './Visuals';
 
 const btnPrimary =
@@ -167,8 +176,8 @@ function Hero() {
             <a href="#tarifs" className={btnPrimary}>
               Voir les forfaits
             </a>
-            <a href="#contact" className={btnSecondary}>
-              Demander une démo
+            <a href={signupUrl()} className={btnSecondary}>
+              Essai gratuit 15 jours
             </a>
           </div>
           <p className="mt-6 text-sm italic text-brand-700">{TAGLINE}</p>

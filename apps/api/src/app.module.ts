@@ -7,6 +7,7 @@ import { HealthController } from './health/health.controller';
 import { IdentityModule } from './identity/identity.module';
 import { JournalModule } from './journal/journal.module';
 import { ReceptionModule } from './reception/reception.module';
+import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
 import { TenantsModule } from './tenants/tenants.module';
 
@@ -19,6 +20,7 @@ import { TenantsModule } from './tenants/tenants.module';
     CatalogModule,
     ReceptionModule,
     SalesModule,
+    PlatformModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: AppExceptionFilter }],

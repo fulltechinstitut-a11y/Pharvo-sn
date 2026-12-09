@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:migrate": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/migrate.ts",
-    "tenant:bootstrap": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/bootstrap-tenant.ts"
+    "tenant:bootstrap": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/bootstrap-tenant.ts",
+    "platform:admin": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/create-platform-admin.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

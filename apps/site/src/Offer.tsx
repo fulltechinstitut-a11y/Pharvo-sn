@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
+  BACKOFFICE_URL,
   CONTACT_EMAIL,
   CONTACT_PHONE,
   PRICE_TAX_NOTE,
@@ -50,6 +51,12 @@ export function SoonBadge() {
       Bientôt
     </span>
   );
+}
+
+/** Page d'inscription en ligne (back-office), forfait pré-sélectionné. */
+export function signupUrl(planId?: string): string {
+  const base = BACKOFFICE_URL.endsWith('/') ? BACKOFFICE_URL.slice(0, -1) : BACKOFFICE_URL;
+  return `${base}/#/inscription${planId ? `?forfait=${planId}` : ''}`;
 }
 
 /** Ouvre le formulaire des officines pionnières avec le forfait choisi. */
@@ -202,13 +209,22 @@ function PlanCard({ plan, billing }: { plan: Plan; billing: Billing }) {
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={() => choosePlan(plan.name)}
-        className={`mt-6 w-full ${plan.recommended ? btnPrimary : btnSecondary}`}
-      >
-        {plan.cta}
-      </button>
+      {plan.monthlyXof === null ? (
+        <button
+          type="button"
+          onClick={() => choosePlan(plan.name)}
+          className={`mt-6 w-full ${btnSecondary}`}
+        >
+          {plan.cta}
+        </button>
+      ) : (
+        <a
+          href={signupUrl(plan.id)}
+          className={`mt-6 w-full text-center ${plan.recommended ? btnPrimary : btnSecondary}`}
+        >
+          {plan.cta}
+        </a>
+      )}
     </article>
   );
 }
@@ -219,13 +235,13 @@ function TrialNotice() {
       <div className="flex-1">
         <p className="font-semibold text-brand-900">Découverte gratuite de 15 jours</p>
         <p className="mt-1 text-sm text-slate-600">
-          Toutes les fonctionnalités disponibles, sans engagement. L’inscription en ligne est en
-          préparation : en attendant, demandez votre accès et nous l’ouvrons avec vous.
+          Toutes les fonctionnalités disponibles, sans engagement et sans paiement à l’inscription.
+          L’équipe PHARVO vérifie votre officine, puis vous remet vos accès.
         </p>
       </div>
-      <button type="button" onClick={() => choosePlan('DÉCOUVERTE')} className={btnSecondary}>
-        Demander l’essai
-      </button>
+      <a href={signupUrl()} className={btnPrimary}>
+        Inscrire mon officine
+      </a>
     </div>
   );
 }

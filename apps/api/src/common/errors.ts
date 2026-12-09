@@ -44,3 +44,9 @@ export class ApprovalRequiredError extends AppError {
   readonly status = 403;
   readonly code = 'approval_required';
 }
+
+/** Essai terminé, abonnement échu ou officine suspendue : accès bloqué (ADR-0010). */
+export class SubscriptionInactiveError extends AppError {
+  readonly status = 402;
+  readonly code = 'subscription_inactive';
+}
