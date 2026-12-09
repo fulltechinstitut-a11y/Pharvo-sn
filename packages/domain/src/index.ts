@@ -7,3 +7,4 @@ export * from './stock';
 export * from './reception';
 export * from './sales';
 export * from './platform';
+export * from './cash';

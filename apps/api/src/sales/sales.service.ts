@@ -14,6 +14,7 @@ import type { PoolClient } from 'pg';
 import { now, PermissionsService } from '../access/permissions.service';
 import {
   ApprovalRequiredError,
+  CashSessionRequiredError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -88,6 +89,23 @@ export class SalesService {
             throw new ConflictError('Identifiant de vente déjà utilisé');
           }
           return { ok: true, value: input.clientSaleId };
+        }
+
+        // Session de caisse de l'auteur, sur ce poste (ADR-0011). Verrou partagé : une fermeture
+        // de session attend la fin des ventes en cours.
+        const { rows: sessions } = await client.query<{ id: string; device_id: string }>(
+          `SELECT id, device_id FROM cash_sessions
+           WHERE user_id = $1 AND status = 'open' FOR SHARE`,
+          [auth.userId],
+        );
+        const cashSession = sessions[0];
+        if (!cashSession) {
+          throw new CashSessionRequiredError('Ouvrez votre caisse (fonds initial) avant de vendre');
+        }
+        if (cashSession.device_id !== auth.deviceId) {
+          throw new ConflictError(
+            "Votre session de caisse est ouverte sur un autre poste : vendez depuis ce poste ou fermez-la d'abord",
+          );
         }
 
         // Produits : actifs, au prix affiché.
@@ -189,6 +207,7 @@ export class SalesService {
             prescriptionValidatedBy: validatedBy,
           }),
           id: input.clientSaleId,
+          cashSessionId: cashSession.id,
           amountXof: total,
         };
         await this.journal.appendWith(client, auth.tenantId, op);
@@ -198,8 +217,8 @@ export class SalesService {
         );
         await client.query(
           `INSERT INTO sales (id, tenant_id, sale_no, device_id, total_xof, cash_tendered_xof,
-             change_xof, prescription_ref, prescription_validated_by, created_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+             change_xof, prescription_ref, prescription_validated_by, created_by, cash_session_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [
             op.id,
             auth.tenantId,
@@ -211,6 +230,7 @@ export class SalesService {
             prescriptionLines.length ? (input.prescription?.reference ?? null) : null,
             validatedBy,
             auth.userId,
+            cashSession.id,
           ],
         );
         for (const [i, line] of input.lines.entries()) {

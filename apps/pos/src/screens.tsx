@@ -4,9 +4,16 @@ import {
   type PermissionAction,
   type PermissionModule,
 } from '@pharvo/domain';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, get, post } from './api';
-import { openSession, recentCashiers, type Cashier } from './cashier';
+import { LOCK_AFTER_MS, openSession, recentCashiers, type Cashier } from './cashier';
+import {
+  CashSummary,
+  ClosedSummary,
+  CloseCashSession,
+  OpenCashSession,
+  type CashSession,
+} from './Cash';
 import { deviceStore } from './device';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
 import { SaleScreen } from './Sale';
@@ -488,54 +495,92 @@ function useIdle(ms: number, onIdle: () => void) {
   }, [ms]);
 }
 
-/** Écran d'accueil de la session ; la vente arrive au sprint S6. */
+/**
+ * Écran d'accueil de la session : ouverture de caisse, vente, suivi du fonds (S6, S7).
+ * lockAfterMs : délai imposé (tests) ; sinon le délai réglé par le titulaire est chargé.
+ */
 export function Home({
   cashier,
   lockAfterMs,
   onLock,
 }: {
   cashier: Cashier;
-  lockAfterMs: number;
+  lockAfterMs?: number;
   onLock: () => void;
 }) {
   const [perms, setPerms] = useState<EffectivePermissions | null>(null);
-  const [opened] = useState(() => new Date());
-  useIdle(lockAfterMs, onLock);
+  const [lockMs, setLockMs] = useState(lockAfterMs ?? LOCK_AFTER_MS);
+  // undefined : chargement ; null : aucune session de caisse ouverte.
+  const [session, setSession] = useState<CashSession | null | undefined>(undefined);
+  const [closing, setClosing] = useState(false);
+  const [closed, setClosed] = useState<CashSession | null>(null);
+  useIdle(lockMs, onLock);
+
   useEffect(() => {
     void get<EffectivePermissions>('/auth/permissions')
       .then(setPerms)
       .catch(() => setPerms(null));
+    if (lockAfterMs === undefined) {
+      void get<{ lockMinutes: number }>('/cash/settings')
+        .then((s) => setLockMs(s.lockMinutes * 60_000))
+        .catch(() => undefined);
+    }
+  }, [lockAfterMs]);
+
+  const has = (module: PermissionModule, action: PermissionAction) =>
+    cashier.isOwner ||
+    (perms?.permissions ?? []).some((p) => p.module === module && p.action === action);
+  const canSell = has('sales', 'create');
+  const canOpenCash = has('cash_session', 'create');
+
+  const reloadSession = useCallback(() => {
+    void get<CashSession | undefined>('/cash/sessions/current')
+      .then((s) => setSession(s ?? null))
+      .catch(() => setSession(null));
   }, []);
+  useEffect(() => {
+    if (canSell && canOpenCash) reloadSession();
+  }, [canSell, canOpenCash, reloadSession]);
 
   const byModule = new Map<PermissionModule, PermissionAction[]>();
   for (const p of perms?.permissions ?? [])
     byModule.set(p.module, [...(byModule.get(p.module) ?? []), p.action]);
-  const canSell =
-    cashier.isOwner ||
-    (perms?.permissions ?? []).some((p) => p.module === 'sales' && p.action === 'create');
-  const time = new Intl.DateTimeFormat('fr-SN', {
-    timeZone: 'Africa/Dakar',
-    timeStyle: 'short',
-  }).format(opened);
+
+  let main: ReactNode;
+  if (!canSell || (perms !== null && !canOpenCash)) {
+    main = (
+      <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center sm:p-10">
+        <div className="text-5xl">🧾</div>
+        <h2 className="mt-4 text-xl font-semibold">Écran de vente</h2>
+        <p className="mt-2 max-w-sm text-slate-600">
+          {perms === null && !cashier.isOwner
+            ? 'Chargement de vos droits…'
+            : !canSell
+              ? 'Votre rôle ne permet pas de vendre. Demandez au titulaire le droit « Vente — créer ».'
+              : 'Votre rôle ne permet pas d’ouvrir une caisse. Demandez au titulaire le droit « Session de caisse — créer ».'}
+        </p>
+      </section>
+    );
+  } else if (closed) {
+    main = <ClosedSummary session={closed} onDone={() => setClosed(null)} />;
+  } else if (session === undefined) {
+    main = <p className="text-slate-500">Chargement de votre caisse…</p>;
+  } else if (session === null) {
+    main = <OpenCashSession onOpened={setSession} />;
+  } else {
+    main = <SaleScreen onSold={reloadSession} onSessionLost={reloadSession} />;
+  }
 
   return (
     <div className="grid w-full max-w-6xl items-start gap-4 lg:grid-cols-[1fr_18rem] lg:gap-6">
-      {canSell ? (
-        <SaleScreen />
-      ) : (
-        <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white p-6 text-center sm:p-10">
-          <div className="text-5xl">🧾</div>
-          <h2 className="mt-4 text-xl font-semibold">Écran de vente</h2>
-          <p className="mt-2 max-w-sm text-slate-600">
-            {perms === null
-              ? 'Chargement de vos droits…'
-              : 'Votre rôle ne permet pas de vendre. Demandez au titulaire le droit « Vente — créer ».'}
-          </p>
-        </section>
-      )}
+      {main}
       <aside className="no-print space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+        {session && !closed && (
+          <div className="border-b border-slate-200 pb-4">
+            <CashSummary session={session} onClose={() => setClosing(true)} />
+          </div>
+        )}
         <div>
-          <div className="text-sm text-slate-500">Session ouverte à {time} (heure de Dakar)</div>
           <div className="text-lg font-semibold">{cashier.fullName}</div>
           <div className="text-sm text-slate-600">
             {cashier.isOwner
@@ -548,32 +593,48 @@ export function Home({
             </div>
           )}
         </div>
-        <div>
-          <div className="mb-1 text-sm font-medium text-slate-700">Vos droits sur ce poste</div>
-          {cashier.isOwner ? (
-            <p className="text-sm text-slate-600">Tous les droits.</p>
-          ) : byModule.size === 0 ? (
-            <p className="text-sm text-amber-700">
-              Aucun droit : demandez au titulaire de vous attribuer un rôle.
-            </p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              {[...byModule.entries()].map(([m, actions]) => (
-                <li key={m}>
-                  <span className="font-medium">{MODULE_LABELS[m]}</span>
-                  <span className="text-slate-500">
-                    {' '}
-                    — {actions.map((a) => ACTION_LABELS[a].toLowerCase()).join(', ')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <details>
+          <summary className="cursor-pointer text-sm font-medium text-slate-700">
+            Vos droits sur ce poste
+          </summary>
+          <div className="mt-2">
+            {cashier.isOwner ? (
+              <p className="text-sm text-slate-600">Tous les droits.</p>
+            ) : byModule.size === 0 ? (
+              <p className="text-sm text-amber-700">
+                Aucun droit : demandez au titulaire de vous attribuer un rôle.
+              </p>
+            ) : (
+              <ul className="space-y-1 text-sm">
+                {[...byModule.entries()].map(([m, actions]) => (
+                  <li key={m}>
+                    <span className="font-medium">{MODULE_LABELS[m]}</span>
+                    <span className="text-slate-500">
+                      {' '}
+                      — {actions.map((a) => ACTION_LABELS[a].toLowerCase()).join(', ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </details>
         <p className="text-xs text-slate-500">
-          Le poste se verrouille seul après {Math.round(lockAfterMs / 60000)} min sans activité.
+          Le poste se verrouille seul après {Math.round(lockMs / 60000)} min sans activité. Votre
+          caisse reste ouverte pendant le verrouillage.
         </p>
       </aside>
+      {closing && session && (
+        <CloseCashSession
+          session={session}
+          onCancel={() => setClosing(false)}
+          onClosed={(s) => {
+            setClosing(false);
+            setSession(null);
+            setClosed(s);
+          }}
+        />
+      )}
     </div>
   );
 }

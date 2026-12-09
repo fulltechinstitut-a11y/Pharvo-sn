@@ -136,6 +136,30 @@ describe.skipIf(!hasDb)('vente au comptoir (PostgreSQL)', () => {
     cashier = await employee('moussa.ba', 'Moussa Ba', 'cashier', '4826');
     pharmacist = await employee('awa.ndiaye', 'Awa Ndiaye', 'pharmacist', '7391');
 
+    // Vente sur session de caisse ouverte (ADR-0011) : une caisse par vendeur.
+    const caisse2 = await call('POST', '/cash/drawers', { name: 'Caisse 2' }, owner);
+    expect(caisse2.status).toBe(201);
+    const drawers = (await call('GET', '/cash/drawers', undefined, owner)).body as unknown as {
+      id: string;
+      name: string;
+    }[];
+    for (const [token, name] of [
+      [cashier, 'Caisse 1'],
+      [pharmacist, 'Caisse 2'],
+    ] as const) {
+      const opened = await call(
+        'POST',
+        '/cash/sessions',
+        {
+          clientSessionId: randomUUID(),
+          drawerId: drawers.find((d) => d.name === name)!.id,
+          floatXof: 10_000,
+        },
+        token,
+      );
+      expect(opened.status).toBe(201);
+    }
+
     const mk = async (name: string, price: number, prescriptionRequired: boolean) => {
       const r = await call(
         'POST',

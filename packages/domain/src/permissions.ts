@@ -232,6 +232,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     grants: [
       ...g('sales', ['view', 'create', 'validate']),
       ...g('cash_session', ['view']),
+      ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['view']),
       ...g('stock', ['view']),
       ...g('reception', ['view']),
@@ -258,6 +259,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       ...g('users_groups', ['view'], 'team'),
       ...g('sales', ['view', 'create']),
       ...g('cash_session', ['view']),
+      ...g('cash_session', ['create'], 'own'),
       ...g('handover', ['create']),
       ...g('stock', ['view']),
       ...g('reports', ['view'], 'team'),

@@ -50,3 +50,9 @@ export class SubscriptionInactiveError extends AppError {
   readonly status = 402;
   readonly code = 'subscription_inactive';
 }
+
+/** Vente impossible sans session de caisse ouverte par son auteur (ADR-0011). */
+export class CashSessionRequiredError extends AppError {
+  readonly status = 409;
+  readonly code = 'cash_session_required';
+}

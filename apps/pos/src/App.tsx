@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { setUnauthorizedHandler, tokenStore } from './api';
-import { closeSession, LOCK_AFTER_MS, type Cashier } from './cashier';
+import { closeSession, type Cashier } from './cashier';
 import { deviceStore } from './device';
 import { DeviceSetup, Home, Locked, Login, MfaStep } from './screens';
 import { StatusBar } from './StatusBar';
@@ -13,7 +13,8 @@ type Phase =
   | { name: 'open'; cashier: Cashier }
   | { name: 'locked'; cashier: Cashier };
 
-export function App({ lockAfterMs = LOCK_AFTER_MS }: { lockAfterMs?: number }) {
+/** lockAfterMs : délai imposé (tests) ; sinon celui réglé par le titulaire. */
+export function App({ lockAfterMs }: { lockAfterMs?: number }) {
   const [phase, setPhase] = useState<Phase>(() =>
     deviceStore.get() ? { name: 'login' } : { name: 'setup' },
   );

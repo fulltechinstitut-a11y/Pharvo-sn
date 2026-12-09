@@ -1,0 +1,119 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  cashDrawerInputSchema,
+  cashDrawerStatusSchema,
+  closeCashSessionSchema,
+  openCashSessionSchema,
+  posSettingsSchema,
+} from '@pharvo/domain';
+import { z } from 'zod';
+import { PermissionsService } from '../access/permissions.service';
+import { NotFoundError, ValidationError } from '../common/errors';
+import { parseBody } from '../common/validation';
+import type { AuthContext } from '../identity/auth.types';
+import { CurrentAuth } from '../identity/decorators';
+import { CashService } from './cash.service';
+
+const uuid = z.string().uuid();
+
+/**
+ * Caisse H24 (C-01, C-05 à C-07). Ouvrir / fermer sa session : cash_session:create.
+ * Consulter les sessions : cash_session:view (portée « own » : les siennes). Caisses et délai de
+ * verrouillage : settings:configure. Le délai est lisible par tout poste connecté.
+ */
+@Controller('cash')
+export class CashController {
+  constructor(
+    private readonly cash: CashService,
+    private readonly perms: PermissionsService,
+  ) {}
+
+  @Get('settings')
+  settings(@CurrentAuth() auth: AuthContext) {
+    return this.cash.settings(auth);
+  }
+
+  @Post('settings')
+  async updateSettings(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'settings', 'configure');
+    return this.cash.updateSettings(auth, parseBody(posSettingsSchema, body).lockMinutes);
+  }
+
+  /** Liste des caisses : pour ouvrir sa session (poste) ou les gérer (back-office). */
+  @Get('drawers')
+  async drawers(@CurrentAuth() auth: AuthContext) {
+    await this.perms.requireAny(auth, [
+      { module: 'cash_session', action: 'create' },
+      { module: 'cash_session', action: 'view' },
+      { module: 'settings', action: 'configure' },
+    ]);
+    return this.cash.listDrawers(auth);
+  }
+
+  @Post('drawers')
+  async createDrawer(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'settings', 'configure');
+    return this.cash.createDrawer(auth, parseBody(cashDrawerInputSchema, body).name);
+  }
+
+  @Post('drawers/:id/status')
+  async drawerStatus(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.perms.require(auth, 'settings', 'configure');
+    if (!uuid.safeParse(id).success) throw new NotFoundError('Caisse introuvable');
+    const { status, reason } = parseBody(cashDrawerStatusSchema, body);
+    return this.cash.setDrawerStatus(auth, id, status, reason);
+  }
+
+  /** Ma session ouverte (null si aucune). */
+  @Get('sessions/current')
+  async current(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    return (await this.cash.current(auth)) ?? null;
+  }
+
+  @Post('sessions')
+  async open(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    return this.cash.open(auth, parseBody(openCashSessionSchema, body));
+  }
+
+  @Post('sessions/current/close')
+  async close(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    return this.cash.close(auth, parseBody(closeCashSessionSchema, body));
+  }
+
+  @Get('sessions')
+  async list(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const decision = await this.perms.require(auth, 'cash_session', 'view');
+    if (status !== undefined && status !== '' && status !== 'open' && status !== 'closed') {
+      throw new ValidationError('Statut inconnu');
+    }
+    const n = limit === undefined || limit === '' ? 50 : Number(limit);
+    if (!Number.isSafeInteger(n) || n < 1) throw new ValidationError('Pagination invalide');
+    return this.cash.list(auth, {
+      status: status === 'open' || status === 'closed' ? status : undefined,
+      onlyMine: decision.scope === 'own',
+      limit: Math.min(n, 200),
+    });
+  }
+
+  @Get('sessions/:id')
+  async get(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    const decision = await this.perms.require(auth, 'cash_session', 'view');
+    if (!uuid.safeParse(id).success) throw new NotFoundError('Session introuvable');
+    const session = await this.cash.get(auth, id);
+    if (!session || (decision.scope === 'own' && session.userId !== auth.userId)) {
+      throw new NotFoundError('Session introuvable');
+    }
+    return session;
+  }
+}
