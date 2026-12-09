@@ -33,12 +33,18 @@ export function StockScreen() {
       />
       <ErrorBox error={overview.error} />
       {o && (
-        <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
           <StatTile label="Produits actifs" value={o.activeProducts} />
           <StatTile
             label="Sous le stock minimum"
             value={o.lowStockProducts}
             tone={o.lowStockProducts > 0 ? 'amber' : 'slate'}
+          />
+          <StatTile
+            label="Au-dessus du stock maximum"
+            value={o.overStockProducts}
+            tone={o.overStockProducts > 0 ? 'amber' : 'slate'}
+            hint="surstock"
           />
           <StatTile
             label="Lots bientôt périmés"

@@ -95,7 +95,7 @@ export class CatalogController {
       .optional()
       .safeParse(status || undefined);
     const al = z
-      .enum(['low', 'soon', 'expired'])
+      .enum(['low', 'over', 'soon', 'expired'])
       .optional()
       .safeParse(alert || undefined);
     if (!st.success || !al.success) throw new ValidationError('Filtre invalide');

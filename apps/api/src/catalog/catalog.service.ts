@@ -4,6 +4,7 @@ import {
   DEFAULT_EXPIRY_WARNING_DAYS,
   expiryStatus,
   regulatorySchema,
+  stockThresholdsProblem,
   type ExpiryStatus,
   type ProductInput,
   type Regulatory,
@@ -43,12 +44,13 @@ export interface ProductView {
   familyName: string | null;
   salePriceXof: number;
   minStock: number;
+  maxStock: number | null;
   regulatory: Regulatory;
   status: 'active' | 'archived';
   version: number;
   barcodes: string[];
   stock: StockSummary;
-  alerts: { lowStock: boolean; expiringSoon: boolean; expired: boolean };
+  alerts: { lowStock: boolean; overStock: boolean; expiringSoon: boolean; expired: boolean };
   updatedAt: string;
 }
 
@@ -83,7 +85,7 @@ export interface ProductFilter {
   q?: string | undefined;
   familyId?: string | undefined;
   status?: 'active' | 'archived' | 'all' | undefined;
-  alert?: 'low' | 'soon' | 'expired' | undefined;
+  alert?: 'low' | 'over' | 'soon' | 'expired' | undefined;
   limit?: number | undefined;
   offset?: number | undefined;
 }
@@ -96,6 +98,7 @@ interface ProductRow {
   family_name: string | null;
   sale_price_xof: string;
   min_stock: number;
+  max_stock: number | null;
   regulatory: unknown;
   status: 'active' | 'archived';
   version: number;
@@ -117,7 +120,7 @@ const isoDay = (d: Date | string | null): string | null =>
  */
 const PRODUCT_SELECT = `
   SELECT p.id, p.name, p.presentation, p.family_id, f.name AS family_name, p.sale_price_xof,
-         p.min_stock, p.regulatory, p.status, p.version, p.updated_at,
+         p.min_stock, p.max_stock, p.regulatory, p.status, p.version, p.updated_at,
          (SELECT array_agg(b.code ORDER BY b.created_at) FROM product_barcodes b
             WHERE b.product_id = p.id AND b.removed_at IS NULL) AS barcodes,
          coalesce(s.total, 0) AS total, coalesce(s.usable, 0) AS usable,
@@ -147,6 +150,7 @@ function toProduct(r: ProductRow): ProductView {
     familyName: r.family_name,
     salePriceXof: Number(r.sale_price_xof),
     minStock: r.min_stock,
+    maxStock: r.max_stock,
     regulatory: regulatorySchema.safeParse(r.regulatory).data ?? regulatorySchema.parse({}),
     status: r.status,
     version: r.version,
@@ -160,6 +164,7 @@ function toProduct(r: ProductRow): ProductView {
     },
     alerts: {
       lowStock: r.status === 'active' && usable <= r.min_stock,
+      overStock: r.status === 'active' && r.max_stock !== null && usable > r.max_stock,
       expiringSoon: soon > 0,
       expired: expired > 0,
     },
@@ -291,6 +296,9 @@ export class CatalogService {
                    AND b.removed_at IS NULL AND b.code = $${params.length}))`);
     }
     if (filter.alert === 'low') where.push(`coalesce(s.usable, 0) <= p.min_stock`);
+    if (filter.alert === 'over') {
+      where.push(`p.max_stock IS NOT NULL AND coalesce(s.usable, 0) > p.max_stock`);
+    }
     if (filter.alert === 'soon') where.push(`coalesce(s.soon, 0) > 0`);
     if (filter.alert === 'expired') where.push(`coalesce(s.expired, 0) > 0`);
     params.push(Math.min(filter.limit ?? 100, 500), filter.offset ?? 0);
@@ -369,12 +377,13 @@ export class CatalogService {
   }
 
   async create(auth: AuthContext, input: ProductInput): Promise<ProductDetail> {
+    assertThresholds(input);
     return this.db.withTenant(auth.tenantId, async (client) => {
       await this.assertFamily(client, input.familyId);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO products (tenant_id, name, presentation, family_id, sale_price_xof,
-           min_stock, regulatory, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING id`,
+           min_stock, max_stock, regulatory, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
         [
           auth.tenantId,
           input.name,
@@ -382,6 +391,7 @@ export class CatalogService {
           input.familyId,
           input.salePriceXof,
           input.minStock,
+          input.maxStock,
           JSON.stringify(input.regulatory),
           auth.userId,
         ],
@@ -411,6 +421,7 @@ export class CatalogService {
     input: ProductInput,
     reason: string,
   ): Promise<ProductDetail> {
+    assertThresholds(input);
     return this.db.withTenant(auth.tenantId, async (client) => {
       const lock = await client.query(
         `SELECT 1 FROM products WHERE id = $1 AND status = 'active' FOR UPDATE`,
@@ -421,8 +432,8 @@ export class CatalogService {
       await this.assertFamily(client, input.familyId);
       await client.query(
         `UPDATE products SET name = $2, presentation = $3, family_id = $4, sale_price_xof = $5,
-           min_stock = $6, regulatory = $7, version = version + 1, updated_at = now(),
-           updated_by = $8
+           min_stock = $6, max_stock = $7, regulatory = $8, version = version + 1,
+           updated_at = now(), updated_by = $9
          WHERE id = $1`,
         [
           id,
@@ -431,6 +442,7 @@ export class CatalogService {
           input.familyId,
           input.salePriceXof,
           input.minStock,
+          input.maxStock,
           JSON.stringify(input.regulatory),
           auth.userId,
         ],
@@ -566,6 +578,11 @@ export class CatalogService {
   }
 }
 
+function assertThresholds(input: ProductInput): void {
+  const problem = stockThresholdsProblem(input);
+  if (problem) throw new ValidationError(problem);
+}
+
 function snapshot(p: ProductView): Record<string, unknown> {
   return {
     name: p.name,
@@ -573,6 +590,7 @@ function snapshot(p: ProductView): Record<string, unknown> {
     familyId: p.familyId,
     salePriceXof: p.salePriceXof,
     minStock: p.minStock,
+    maxStock: p.maxStock,
     barcodes: p.barcodes,
     regulatory: p.regulatory,
   };

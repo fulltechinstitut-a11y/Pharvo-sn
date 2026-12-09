@@ -150,6 +150,7 @@ export interface Product {
   familyName: string | null;
   salePriceXof: number;
   minStock: number;
+  maxStock: number | null;
   regulatory: Regulatory;
   status: 'active' | 'archived';
   version: number;
@@ -161,7 +162,7 @@ export interface Product {
     expiringSoon: number;
     nearestExpiry: string | null;
   };
-  alerts: { lowStock: boolean; expiringSoon: boolean; expired: boolean };
+  alerts: { lowStock: boolean; overStock: boolean; expiringSoon: boolean; expired: boolean };
   updatedAt: string;
 }
 
@@ -211,6 +212,7 @@ export interface StockOverview {
   warningDays: number;
   activeProducts: number;
   lowStockProducts: number;
+  overStockProducts: number;
   expiringLots: number;
   expiredLots: number;
   alertLots: {
@@ -221,5 +223,105 @@ export interface StockOverview {
     expiresOn: string;
     quantity: number;
     expiry: ExpiryStatus;
+  }[];
+}
+
+// --- Réceptions et fournisseurs (S5) ----------------------------------------------------------
+
+export interface Supplier {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  status: 'active' | 'archived';
+  version: number;
+  receptionCount: number;
+  lastReceptionAt: string | null;
+}
+
+export type ReceptionStatus = 'draft' | 'validated' | 'cancelled';
+
+export interface ReceptionGaps {
+  accepted: number;
+  shortage: number;
+  surplus: number;
+  damaged: number;
+}
+
+export interface ReceptionTotals {
+  lines: number;
+  expected: number;
+  received: number;
+  accepted: number;
+  damaged: number;
+  shortage: number;
+  surplus: number;
+  linesWithGap: number;
+  acceptedValueXof: number;
+  linesWithoutPrice: number;
+}
+
+export interface ReceptionLine {
+  id: string;
+  lineNo: number;
+  productId: string;
+  productName: string;
+  productPresentation: string | null;
+  expectedQty: number;
+  receivedQty: number;
+  damagedQty: number;
+  lotNumber: string | null;
+  expiresOn: string | null;
+  purchasePriceXof: number | null;
+  lotId: string | null;
+  gaps: ReceptionGaps;
+  problems: string[];
+}
+
+export interface ReceptionSummary {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  deliveryRef: string;
+  documentDate: string;
+  notes: string | null;
+  status: ReceptionStatus;
+  version: number;
+  createdAt: string;
+  createdByName: string;
+  updatedAt: string;
+  validatedAt: string | null;
+  validatedByName: string | null;
+  validationOperationId: string | null;
+  acceptedValueXof: number | null;
+  cancelledAt: string | null;
+  cancelledByName: string | null;
+  cancelReason: string | null;
+  totals: ReceptionTotals;
+}
+
+export interface ReceptionDetail extends ReceptionSummary {
+  lines: ReceptionLine[];
+  ready: boolean;
+}
+
+export interface SupplierReturn {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  returnRef: string | null;
+  reason: string;
+  operationId: string;
+  createdAt: string;
+  createdByName: string;
+  lines: {
+    lotId: string;
+    lotNumber: string;
+    expiresOn: string;
+    productId: string;
+    productName: string;
+    quantity: number;
   }[];
 }

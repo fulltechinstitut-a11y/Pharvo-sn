@@ -6,10 +6,18 @@ import { DatabaseModule } from './database/database.module';
 import { HealthController } from './health/health.controller';
 import { IdentityModule } from './identity/identity.module';
 import { JournalModule } from './journal/journal.module';
+import { ReceptionModule } from './reception/reception.module';
 import { TenantsModule } from './tenants/tenants.module';
 
 @Module({
-  imports: [DatabaseModule, TenantsModule, JournalModule, IdentityModule, CatalogModule],
+  imports: [
+    DatabaseModule,
+    TenantsModule,
+    JournalModule,
+    IdentityModule,
+    CatalogModule,
+    ReceptionModule,
+  ],
   controllers: [HealthController],
   providers: [{ provide: APP_FILTER, useClass: AppExceptionFilter }],
 })

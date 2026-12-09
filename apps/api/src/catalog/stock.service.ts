@@ -48,6 +48,8 @@ export interface StockOverview {
   warningDays: number;
   activeProducts: number;
   lowStockProducts: number;
+  /** Produits au-dessus de leur stock maximum (F-05). */
+  overStockProducts: number;
   expiringLots: number;
   expiredLots: number;
   /** Lots en stock périmés ou proches de la péremption, du plus urgent au moins urgent. */
@@ -319,9 +321,11 @@ export class StockService {
     const today = dakarToday();
     const warn = DEFAULT_EXPIRY_WARNING_DAYS;
     return this.db.withTenant(auth.tenantId, async (client) => {
-      const counts = await client.query<{ active: string; low: string }>(
+      const counts = await client.query<{ active: string; low: string; over: string }>(
         `SELECT count(*) AS active,
-           count(*) FILTER (WHERE coalesce(s.usable, 0) <= p.min_stock) AS low
+           count(*) FILTER (WHERE coalesce(s.usable, 0) <= p.min_stock) AS low,
+           count(*) FILTER (WHERE p.max_stock IS NOT NULL
+                              AND coalesce(s.usable, 0) > p.max_stock) AS over
          FROM products p
          LEFT JOIN (SELECT product_id, sum(quantity) FILTER (WHERE expires_on >= $1::date) AS usable
                     FROM lot_balances GROUP BY product_id) s ON s.product_id = p.id
@@ -361,6 +365,7 @@ export class StockService {
         warningDays: warn,
         activeProducts: Number(counts.rows[0]!.active),
         lowStockProducts: Number(counts.rows[0]!.low),
+        overStockProducts: Number(counts.rows[0]!.over),
         expiringLots: alertLots.filter((l) => l.expiry === 'soon').length,
         expiredLots: alertLots.filter((l) => l.expiry === 'expired').length,
         alertLots,

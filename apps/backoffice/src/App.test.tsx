@@ -106,12 +106,13 @@ describe('Back-office App', () => {
           familyName: null,
           salePriceXof: 1250,
           minStock: 10,
+          maxStock: null,
           regulatory: { prescriptionRequired: false, list: null, notes: null },
           status: 'active',
           version: 1,
           barcodes: ['4006381333931'],
           stock: { total: 4, usable: 4, expired: 0, expiringSoon: 4, nearestExpiry: '2027-01-15' },
-          alerts: { lowStock: true, expiringSoon: true, expired: false },
+          alerts: { lowStock: true, overStock: false, expiringSoon: true, expired: false },
           updatedAt: '2026-12-01T10:00:00.000Z',
         },
       ],
@@ -123,6 +124,64 @@ describe('Back-office App', () => {
     expect(screen.getAllByText(/1.250 F CFA/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Nouveau produit' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Stock et alertes' })).toBeTruthy();
+  });
+
+  it('liste les réceptions avec leurs écarts ; un réceptionnaire saisit sans valider (S5)', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    sessionStorage.setItem('pharvo.session', 'jeton');
+    window.location.hash = 'receptions';
+    mockApi({
+      '/auth/me': cashier,
+      '/auth/permissions': {
+        isOwner: false,
+        roles: [{ id: 'r1', name: 'Réceptionnaire' }],
+        activeGroups: [],
+        permissions: [
+          { module: 'reception', action: 'view', scope: 'tenant', limits: {} },
+          { module: 'reception', action: 'create', scope: 'tenant', limits: {} },
+        ],
+      },
+      '/receptions': [
+        {
+          id: 'rc1',
+          supplierId: 's1',
+          supplierName: 'Laborex Sénégal',
+          deliveryRef: 'BL-0042',
+          documentDate: '2026-12-08',
+          notes: null,
+          status: 'draft',
+          version: 1,
+          createdAt: '2026-12-08T09:00:00.000Z',
+          createdByName: 'Moussa Fall',
+          updatedAt: '2026-12-08T09:00:00.000Z',
+          validatedAt: null,
+          validatedByName: null,
+          validationOperationId: null,
+          acceptedValueXof: null,
+          cancelledAt: null,
+          cancelledByName: null,
+          cancelReason: null,
+          totals: {
+            lines: 2,
+            expected: 15,
+            received: 13,
+            accepted: 12,
+            damaged: 1,
+            shortage: 2,
+            surplus: 0,
+            linesWithGap: 2,
+            acceptedValueXof: 6000,
+            linesWithoutPrice: 0,
+          },
+        },
+      ],
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Réceptions fournisseurs' })).toBeTruthy();
+    expect((await screen.findAllByText('Laborex Sénégal')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 écarts').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Brouillon').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Nouvelle réception' })).toBeTruthy();
   });
 
   it('retourne à la connexion si la session est révoquée', async () => {
