@@ -89,7 +89,11 @@ export class CatalogController {
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
-    await this.perms.require(auth, 'stock', 'view');
+    // La caisse cherche les produits à vendre : stock:view ou sales:create.
+    await this.perms.requireAny(auth, [
+      { module: 'stock', action: 'view' },
+      { module: 'sales', action: 'create' },
+    ]);
     const st = z
       .enum(['active', 'archived', 'all'])
       .optional()

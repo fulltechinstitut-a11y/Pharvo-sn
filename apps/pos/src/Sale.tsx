@@ -1,0 +1,605 @@
+import {
+  checkPayments,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_METHODS,
+  PAYMENT_REFERENCE_REQUIRED,
+  saleTotal,
+  type PaymentMethod,
+} from '@pharvo/domain';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiError, get, post } from './api';
+import { Button, ErrorBox, errorMessage, inputClass } from './ui';
+
+/** Produit tel que renvoyé par le catalogue (champs utiles à la caisse). */
+export interface SellableProduct {
+  id: string;
+  name: string;
+  presentation: string | null;
+  salePriceXof: number;
+  regulatory: { prescriptionRequired: boolean };
+  barcodes: string[];
+  stock: { usable: number };
+}
+
+export interface SaleView {
+  id: string;
+  saleNo: number;
+  pharmacyName: string;
+  createdAt: string;
+  createdByName: string;
+  deviceName: string;
+  totalXof: number;
+  cashTenderedXof: number | null;
+  changeXof: number;
+  prescriptionRef: string | null;
+  prescriptionValidatedByName: string | null;
+  lines: {
+    lineNo: number;
+    productName: string;
+    quantity: number;
+    unitPriceXof: number;
+    lineTotalXof: number;
+    prescriptionRequired: boolean;
+  }[];
+  payments: { method: PaymentMethod; amountXof: number; reference: string | null }[];
+}
+
+interface CartLine {
+  product: SellableProduct;
+  quantity: number;
+}
+
+const fmt = (n: number) => `${new Intl.NumberFormat('fr-FR').format(n)} F`;
+const toInt = (v: string) => {
+  const n = Number(v.replace(/\s/g, ''));
+  return v.trim() === '' || !Number.isSafeInteger(n) || n < 0 ? null : n;
+};
+const newId = () => crypto.randomUUID();
+
+/** Écran de vente au comptoir (S6a) : recherche ou scan, panier, encaissement, ticket. */
+export function SaleScreen() {
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [step, setStep] = useState<'cart' | 'pay'>('cart');
+  const [done, setDone] = useState<SaleView | null>(null);
+
+  const add = (product: SellableProduct) =>
+    setCart((c) => {
+      const i = c.findIndex((l) => l.product.id === product.id);
+      if (i < 0) return [...c, { product, quantity: 1 }];
+      return c.map((l, j) => (j === i ? { ...l, quantity: l.quantity + 1 } : l));
+    });
+  const setQty = (id: string, quantity: number) =>
+    setCart((c) =>
+      quantity <= 0
+        ? c.filter((l) => l.product.id !== id)
+        : c.map((l) => (l.product.id === id ? { ...l, quantity } : l)),
+    );
+
+  const reset = () => {
+    setCart([]);
+    setStep('cart');
+    setDone(null);
+  };
+
+  if (done) return <Receipt sale={done} onNext={reset} />;
+
+  const total = saleTotal(
+    cart.map((l) => ({ quantity: l.quantity, unitPriceXof: l.product.salePriceXof })),
+  );
+
+  return (
+    <section className="w-full space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+      {step === 'cart' ? (
+        <>
+          <ProductSearch onPick={add} />
+          <Cart lines={cart} onQty={setQty} />
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+            <div>
+              <div className="text-sm text-slate-500">Total à payer</div>
+              <div className="text-3xl font-bold" aria-label="Total à payer">
+                {fmt(total)}
+              </div>
+            </div>
+            <Button
+              className="w-full px-8 py-3 text-lg sm:w-auto"
+              disabled={!cart.length}
+              onClick={() => setStep('pay')}
+            >
+              Encaisser
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Payment lines={cart} total={total} onBack={() => setStep('cart')} onDone={setDone} />
+      )}
+    </section>
+  );
+}
+
+function ProductSearch({ onPick }: { onPick: (p: SellableProduct) => void }) {
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<SellableProduct[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setResults([]);
+      return;
+    }
+    const t = setTimeout(() => {
+      get<SellableProduct[]>(`/catalog/products?q=${encodeURIComponent(term)}&limit=8`)
+        .then((r) => {
+          setResults(r);
+          setError(null);
+        })
+        .catch((e: unknown) => setError(errorMessage(e)));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const pick = (p: SellableProduct) => {
+    onPick(p);
+    setQ('');
+    setResults([]);
+    input.current?.focus();
+  };
+
+  // Un lecteur de code-barres tape le code puis « Entrée ».
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const code = q.trim();
+    if (!code) return;
+    const exact = results.find((r) => r.barcodes.includes(code));
+    if (exact) return pick(exact);
+    if (!/^[A-Za-z0-9-]{4,32}$/.test(code)) {
+      if (results.length === 1) pick(results[0]!);
+      return;
+    }
+    try {
+      pick(await get<SellableProduct>(`/catalog/barcodes/${encodeURIComponent(code)}`));
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        if (results.length === 1) return pick(results[0]!);
+        setError(`Aucun produit pour « ${code} »`);
+      } else setError(errorMessage(err));
+    }
+  };
+
+  return (
+    <div className="relative">
+      <form onSubmit={(e) => void submit(e)}>
+        <label htmlFor="sale-search" className="mb-1 block text-sm font-medium text-slate-700">
+          Produit
+        </label>
+        <input
+          id="sale-search"
+          ref={input}
+          autoFocus
+          autoComplete="off"
+          className={inputClass}
+          placeholder="Scanner un code-barres ou taper un nom"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      </form>
+      <ErrorBox error={error} />
+      {results.length > 0 && (
+        <ul className="absolute z-10 mt-1 max-h-80 w-full overflow-auto rounded-xl bg-white shadow-lg ring-1 ring-slate-200">
+          {results.map((p) => (
+            <li key={p.id}>
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-pharvo-50 disabled:opacity-50"
+                disabled={p.stock.usable <= 0}
+                onClick={() => pick(p)}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{p.name}</span>
+                  <span className="block text-sm text-slate-500">
+                    {p.presentation ? `${p.presentation} · ` : ''}
+                    {p.stock.usable > 0 ? `${p.stock.usable} en stock` : 'Rupture'}
+                  </span>
+                </span>
+                {p.regulatory.prescriptionRequired && <RxBadge />}
+                <span className="font-semibold">{fmt(p.salePriceXof)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function RxBadge() {
+  return (
+    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+      Ordonnance
+    </span>
+  );
+}
+
+function Cart({ lines, onQty }: { lines: CartLine[]; onQty: (id: string, q: number) => void }) {
+  if (!lines.length) {
+    return (
+      <p className="rounded-xl border-2 border-dashed border-slate-200 p-8 text-center text-slate-500">
+        Le panier est vide. Scannez ou cherchez un produit.
+      </p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-slate-100" aria-label="Panier">
+      {lines.map(({ product: p, quantity }) => {
+        const over = quantity > p.stock.usable;
+        return (
+          <li key={p.id} className="flex flex-wrap items-center gap-3 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 font-medium">
+                <span className="truncate">{p.name}</span>
+                {p.regulatory.prescriptionRequired && <RxBadge />}
+              </div>
+              <div className={`text-sm ${over ? 'text-red-700' : 'text-slate-500'}`}>
+                {fmt(p.salePriceXof)} l’unité
+                {over && ` · seulement ${p.stock.usable} en stock`}
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                className="h-10 w-10 px-0"
+                aria-label={`Retirer un ${p.name}`}
+                onClick={() => onQty(p.id, quantity - 1)}
+              >
+                −
+              </Button>
+              <input
+                aria-label={`Quantité ${p.name}`}
+                inputMode="numeric"
+                className="h-10 w-14 rounded-lg border border-slate-300 text-center"
+                value={quantity}
+                onChange={(e) => onQty(p.id, toInt(e.target.value) ?? 0)}
+              />
+              <Button
+                variant="secondary"
+                className="h-10 w-10 px-0"
+                aria-label={`Ajouter un ${p.name}`}
+                onClick={() => onQty(p.id, quantity + 1)}
+              >
+                +
+              </Button>
+            </div>
+            <div className="w-28 text-right font-semibold">{fmt(quantity * p.salePriceXof)}</div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type Amounts = Record<PaymentMethod, string>;
+const EMPTY: Amounts = { cash: '', wave: '', orange_money: '', card: '' };
+
+function Payment({
+  lines,
+  total,
+  onBack,
+  onDone,
+}: {
+  lines: CartLine[];
+  total: number;
+  onBack: () => void;
+  onDone: (s: SaleView) => void;
+}) {
+  // Même identifiant à chaque nouvel essai : la vente n'est jamais enregistrée deux fois.
+  const [clientSaleId] = useState(newId);
+  const [amounts, setAmounts] = useState<Amounts>({ ...EMPTY, cash: String(total) });
+  const [refs, setRefs] = useState<Amounts>(EMPTY);
+  const [tendered, setTendered] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [approval, setApproval] = useState(false);
+  const needsRx = lines.some((l) => l.product.regulatory.prescriptionRequired);
+
+  const payments = PAYMENT_METHODS.filter((m) => (toInt(amounts[m]) ?? 0) > 0).map((m) => ({
+    method: m,
+    amountXof: toInt(amounts[m])!,
+    reference: refs[m].trim() || null,
+  }));
+  const tenderedXof = toInt(tendered);
+  const check = checkPayments(total, payments, tenderedXof);
+
+  const only = (m: PaymentMethod) => {
+    setAmounts({ ...EMPTY, [m]: String(total) });
+    if (m !== 'cash') setTendered('');
+  };
+
+  const submit = async (prescription: unknown = null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const sale = await post<SaleView>('/sales', {
+        clientSaleId,
+        lines: lines.map((l) => ({
+          productId: l.product.id,
+          quantity: l.quantity,
+          unitPriceXof: l.product.salePriceXof,
+        })),
+        payments,
+        cashTenderedXof: tenderedXof,
+        prescription,
+      });
+      onDone(sale);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'approval_required') setApproval(true);
+      else setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-xl font-semibold">Encaissement</h2>
+        <div className="text-2xl font-bold">{fmt(total)}</div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {PAYMENT_METHODS.map((m) => (
+          <Button key={m} variant="secondary" onClick={() => only(m)}>
+            Tout en {PAYMENT_METHOD_LABELS[m]}
+          </Button>
+        ))}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        {PAYMENT_METHODS.map((m) => (
+          <fieldset key={m} className="space-y-2 rounded-xl p-3 ring-1 ring-slate-200">
+            <legend className="px-1 text-sm font-medium">{PAYMENT_METHOD_LABELS[m]}</legend>
+            <input
+              aria-label={`Montant ${PAYMENT_METHOD_LABELS[m]}`}
+              inputMode="numeric"
+              className={inputClass}
+              placeholder="0"
+              value={amounts[m]}
+              onChange={(e) => setAmounts({ ...amounts, [m]: e.target.value })}
+            />
+            {PAYMENT_REFERENCE_REQUIRED[m] && (toInt(amounts[m]) ?? 0) > 0 && (
+              <input
+                aria-label={`Référence ${PAYMENT_METHOD_LABELS[m]}`}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                placeholder="Référence de la transaction (vérifiée sur le téléphone)"
+                value={refs[m]}
+                onChange={(e) => setRefs({ ...refs, [m]: e.target.value })}
+              />
+            )}
+            {m === 'cash' && check.cash > 0 && (
+              <input
+                aria-label="Espèces remises par le client"
+                inputMode="numeric"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                placeholder="Espèces remises (pour la monnaie)"
+                value={tendered}
+                onChange={(e) => setTendered(e.target.value)}
+              />
+            )}
+          </fieldset>
+        ))}
+      </div>
+
+      <div className="rounded-xl bg-slate-50 p-4 text-sm">
+        <div className="flex justify-between">
+          <span>Payé</span>
+          <span className="font-semibold">{fmt(check.paid)}</span>
+        </div>
+        {check.change > 0 && (
+          <div className="mt-1 flex justify-between text-lg">
+            <span>Monnaie à rendre</span>
+            <strong aria-label="Monnaie à rendre">{fmt(check.change)}</strong>
+          </div>
+        )}
+        {check.problems.map((p) => (
+          <p key={p} className="mt-1 text-amber-800">
+            {p}
+          </p>
+        ))}
+        {needsRx && (
+          <p className="mt-2 text-amber-800">
+            Médicament sur ordonnance : un pharmacien habilité valide la vente.
+          </p>
+        )}
+      </div>
+
+      <ErrorBox error={error} />
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+        <Button variant="secondary" onClick={onBack} disabled={busy}>
+          Retour au panier
+        </Button>
+        <Button
+          className="px-8 py-3 text-lg"
+          disabled={busy || check.problems.length > 0}
+          onClick={() => void submit()}
+        >
+          {busy ? 'Enregistrement…' : 'Valider la vente'}
+        </Button>
+      </div>
+
+      {approval && (
+        <PharmacistApproval
+          busy={busy}
+          error={error}
+          onCancel={() => {
+            setApproval(false);
+            setError(null);
+          }}
+          onSubmit={(prescription) => void submit(prescription)}
+        />
+      )}
+    </div>
+  );
+}
+
+function PharmacistApproval({
+  busy,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onSubmit: (p: { reference: string | null; approver: { login: string; secret: string } }) => void;
+}) {
+  const [reference, setReference] = useState('');
+  const [login, setLogin] = useState('');
+  const [secret, setSecret] = useState('');
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rx-title"
+      className="fixed inset-0 z-20 grid place-items-center bg-slate-900/50 p-3"
+    >
+      <form
+        className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl sm:p-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit({ reference: reference.trim() || null, approver: { login, secret } });
+        }}
+      >
+        <h2 id="rx-title" className="text-lg font-semibold">
+          Validation par un pharmacien
+        </h2>
+        <p className="text-sm text-slate-600">
+          Le panier contient un médicament sur ordonnance. Un pharmacien habilité vérifie
+          l’ordonnance et saisit ses identifiants. Son nom figurera sur la vente.
+        </p>
+        <label className="block text-sm font-medium">
+          N° ou référence de l’ordonnance (facultatif)
+          <input
+            className={`${inputClass} mt-1`}
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          Identifiant du pharmacien
+          <input
+            className={`${inputClass} mt-1`}
+            autoComplete="off"
+            required
+            value={login}
+            onChange={(e) => setLogin(e.target.value)}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          PIN ou mot de passe du pharmacien
+          <input
+            type="password"
+            className={`${inputClass} mt-1`}
+            autoComplete="off"
+            required
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+          />
+        </label>
+        <ErrorBox error={error} />
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            Annuler
+          </Button>
+          <Button type="submit" disabled={busy || !login || !secret}>
+            Valider la délivrance
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
+  const date = new Intl.DateTimeFormat('fr-SN', {
+    timeZone: 'Africa/Dakar',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(new Date(sale.createdAt));
+  return (
+    <section className="w-full max-w-md space-y-4">
+      <div className="rounded-xl bg-emerald-50 p-4 text-emerald-800 ring-1 ring-emerald-200">
+        <strong>Vente n° {sale.saleNo} enregistrée.</strong>
+        {sale.changeXof > 0 && (
+          <div className="mt-1 text-lg">
+            Monnaie à rendre : <strong>{fmt(sale.changeXof)}</strong>
+          </div>
+        )}
+      </div>
+      <div className="ticket rounded-xl bg-white p-4 font-mono text-sm shadow-sm ring-1 ring-slate-200">
+        <div className="text-center">
+          <div className="font-bold">{sale.pharmacyName}</div>
+          <div>
+            Ticket n° {sale.saleNo} · {date}
+          </div>
+          <div>
+            Caisse : {sale.deviceName} · {sale.createdByName}
+          </div>
+        </div>
+        <hr className="my-2 border-dashed border-slate-400" />
+        {sale.lines.map((l) => (
+          <div key={l.lineNo}>
+            <div>{l.productName}</div>
+            <div className="flex justify-between">
+              <span>
+                {l.quantity} × {fmt(l.unitPriceXof)}
+              </span>
+              <span>{fmt(l.lineTotalXof)}</span>
+            </div>
+          </div>
+        ))}
+        <hr className="my-2 border-dashed border-slate-400" />
+        <div className="flex justify-between font-bold">
+          <span>TOTAL</span>
+          <span>{fmt(sale.totalXof)}</span>
+        </div>
+        {sale.payments.map((p) => (
+          <div key={p.method} className="flex justify-between">
+            <span>
+              {PAYMENT_METHOD_LABELS[p.method]}
+              {p.reference ? ` (${p.reference})` : ''}
+            </span>
+            <span>{fmt(p.amountXof)}</span>
+          </div>
+        ))}
+        {sale.cashTenderedXof !== null && (
+          <>
+            <div className="flex justify-between">
+              <span>Espèces remises</span>
+              <span>{fmt(sale.cashTenderedXof)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Monnaie rendue</span>
+              <span>{fmt(sale.changeXof)}</span>
+            </div>
+          </>
+        )}
+        {sale.prescriptionValidatedByName && (
+          <div className="mt-2">
+            Délivrance sur ordonnance validée par {sale.prescriptionValidatedByName}
+            {sale.prescriptionRef ? ` (réf. ${sale.prescriptionRef})` : ''}
+          </div>
+        )}
+        <div className="mt-2 text-center">Merci de votre visite</div>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={() => window.print()}>
+          Imprimer le ticket
+        </Button>
+        <Button className="flex-1" autoFocus onClick={onNext}>
+          Nouvelle vente
+        </Button>
+      </div>
+    </section>
+  );
+}

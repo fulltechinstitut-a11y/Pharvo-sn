@@ -9,3 +9,28 @@
   --color-pharvo-50: #f0fdfa;
   --color-pharvo-200: #99f6e4;
 }
+
+/* Ticket de caisse : seule la zone .ticket s'imprime, au format 80 mm. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 3mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .ticket,
+  .ticket * {
+    visibility: visible;
+  }
+  .ticket {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 74mm;
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+    font-size: 11px;
+    color: #000;
+  }
+}
