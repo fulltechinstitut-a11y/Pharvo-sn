@@ -9,6 +9,9 @@ import { ApiError, get, post } from './api';
 import { LOCK_AFTER_MS, openSession, recentCashiers, type Cashier } from './cashier';
 import {
   CashSummary,
+  HandoverDialog,
+  HandoverSummary,
+  type Handover,
   ClosedSummary,
   CloseCashSession,
   OpenCashSession,
@@ -516,6 +519,8 @@ export function Home({
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState<CashSession | null>(null);
   const [repaying, setRepaying] = useState(false);
+  const [handingOver, setHandingOver] = useState(false);
+  const [handedOver, setHandedOver] = useState<Handover | null>(null);
   useIdle(lockMs, onLock);
 
   useEffect(() => {
@@ -535,6 +540,7 @@ export function Home({
   const canSell = has('sales', 'create');
   const canOpenCash = has('cash_session', 'create');
   const canCredit = has('customers', 'create');
+  const canHandover = has('handover', 'create');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -564,6 +570,8 @@ export function Home({
         </p>
       </section>
     );
+  } else if (handedOver) {
+    main = <HandoverSummary handover={handedOver} onDone={onLock} />;
   } else if (closed) {
     main = <ClosedSummary session={closed} onDone={() => setClosed(null)} />;
   } else if (session === undefined) {
@@ -582,7 +590,11 @@ export function Home({
       <aside className="no-print space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
         {session && !closed && (
           <div className="border-b border-slate-200 pb-4">
-            <CashSummary session={session} onClose={() => setClosing(true)} />
+            <CashSummary
+              session={session}
+              onClose={() => setClosing(true)}
+              onHandover={canHandover ? () => setHandingOver(true) : undefined}
+            />
             {canCredit && (
               <Button variant="secondary" className="mt-2 w-full" onClick={() => setRepaying(true)}>
                 Remboursement de crédit
@@ -635,6 +647,17 @@ export function Home({
         </p>
       </aside>
       {repaying && <RepaymentDialog onClose={() => setRepaying(false)} onRepaid={reloadSession} />}
+      {handingOver && session && (
+        <HandoverDialog
+          session={session}
+          onCancel={() => setHandingOver(false)}
+          onDone={(h) => {
+            setHandingOver(false);
+            setSession(null);
+            setHandedOver(h);
+          }}
+        />
+      )}
       {closing && session && (
         <CloseCashSession
           session={session}

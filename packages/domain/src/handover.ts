@@ -74,9 +74,15 @@ export function handoverOutcome(
 }
 
 /** Journée de Dakar (UTC+0, sans heure d'été) : bornes [début, fin[ d'une date AAAA-MM-JJ. */
-export const dayInputSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue AAAA-MM-JJ');
+export const dayInputSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Date attendue AAAA-MM-JJ')
+  .refine((d) => {
+    const t = new Date(`${d}T00:00:00Z`);
+    return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+  }, 'Date invalide');
 export function dakarDayBounds(day: string): { from: Date; to: Date } {
+  if (!dayInputSchema.safeParse(day).success) throw new RangeError('Date invalide');
   const from = new Date(`${day}T00:00:00Z`);
-  if (Number.isNaN(from.getTime())) throw new RangeError('Date invalide');
   return { from, to: new Date(from.getTime() + 86_400_000) };
 }

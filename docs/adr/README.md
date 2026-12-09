@@ -17,4 +17,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0010](0010-inscription-abonnements-admin.md) | Inscription en ligne, abonnements et administration                 | proposée                            |
 | [0011](0011-caisse-h24.md)                    | Caisse H24 : caisses, sessions de caisse et verrouillage            | proposée                            |
 | [0012](0012-credit-client.md)                 | Crédit client : fiches, plafonds, ventes à crédit et remboursements | proposée                            |
+| [0013](0013-passation-caisse.md)              | Passation de caisse et rapport de journée                           | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |
