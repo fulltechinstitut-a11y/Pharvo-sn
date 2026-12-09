@@ -1,5 +1,7 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -18,6 +20,48 @@ export class DatabaseService implements OnModuleDestroy {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  private requirePool(): Pool {
+    if (!this.pool) throw new Error('DATABASE_URL non configuré');
+    return this.pool;
+  }
+
+  /**
+   * Exécute `fn` dans une transaction métier limitée à une officine :
+   * rôle applicatif `pharvo_app` (soumis à la RLS, sans UPDATE/DELETE sur le journal)
+   * et `app.tenant_id` positionné pour la seule durée de la transaction.
+   */
+  async withTenant<T>(tenantId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    if (!UUID_RE.test(tenantId)) throw new Error(`Identifiant d'officine invalide : ${tenantId}`);
+    return this.transaction(async (client) => {
+      await client.query('SET LOCAL ROLE pharvo_app');
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+      return fn(client);
+    });
+  }
+
+  /**
+   * Transaction de plateforme (hors officine), réservée à l'administration technique :
+   * création d'officine, migrations. N'est jamais exposée aux utilisateurs métier.
+   */
+  async withPlatform<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    return this.transaction(fn);
+  }
+
+  private async transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.requirePool().connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
     }
   }
 

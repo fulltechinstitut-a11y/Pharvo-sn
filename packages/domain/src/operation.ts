@@ -15,8 +15,8 @@ export const operationEnvelopeSchema = z.object({
   authorId: z.string().uuid(),
   deviceId: z.string().uuid(),
   cashSessionId: z.string().uuid().nullable(),
-  /** Horodatage local du poste, ISO 8601 UTC. */
-  localTs: z.string().datetime(),
+  /** Horodatage local du poste, ISO 8601 (UTC ou avec décalage). */
+  localTs: z.string().datetime({ offset: true }),
   amountXof: z.number().int().nullable(),
   /** Opération compensée (contre-opération) ou d'origine. */
   linkedOperationId: z.string().uuid().nullable(),

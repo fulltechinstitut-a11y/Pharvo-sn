@@ -6,6 +6,6 @@ Statuts : proposée · acceptée · remplacée.
 | N°                                   | Titre                                             | Statut                              |
 | ------------------------------------ | ------------------------------------------------- | ----------------------------------- |
 | [0001](0001-monorepo-typescript.md)  | Monorepo TypeScript (pnpm + Turborepo)            | proposée                            |
-| [0002](0002-journal-append-only.md)  | Journal d'opérations append-only et projections   | proposée                            |
+| [0002](0002-journal-append-only.md)  | Journal d'opérations append-only et projections   | acceptée                            |
 | [0003](0003-montants-entiers-xof.md) | Montants en entiers XOF et horodatage UTC         | proposée                            |
 | —                                    | Poste de caisse : PWA ou coquille desktop (Tauri) | à décider après prototype (phase 1) |
