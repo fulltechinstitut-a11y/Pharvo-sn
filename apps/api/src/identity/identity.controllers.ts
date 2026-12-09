@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/com
 import { z } from 'zod';
 import { NotFoundError } from '../common/errors';
 import { parseBody } from '../common/validation';
+import { PermissionsService } from '../access/permissions.service';
 import { AccessLogService } from './access-log.service';
 import { AuthService } from './auth.service';
 import type { AuthContext, RequestMeta } from './auth.types';
@@ -123,18 +124,19 @@ export class AuthController {
 export class UsersController {
   constructor(
     private readonly users: UsersService,
-    private readonly accessLog: AccessLogService,
+    private readonly perms: PermissionsService,
   ) {}
 
   @Get()
-  list(@CurrentAuth() auth: AuthContext) {
-    return this.users.list(auth);
+  async list(@CurrentAuth() auth: AuthContext) {
+    const { scope } = await this.perms.require(auth, 'users_groups', 'view');
+    return this.users.list(auth, scope);
   }
 
   @Post()
   async create(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     // Droits vérifiés avant la validation : un refus est toujours un refus journalisé.
-    await requireOwner(auth, this.accessLog, 'users.create');
+    await this.perms.require(auth, 'users_groups', 'create');
     const input = parseBody(
       z.object({
         fullName: z.string().trim().min(2).max(120),
@@ -151,7 +153,7 @@ export class UsersController {
   @Post(':id/suspend')
   @HttpCode(200)
   async suspend(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
-    await requireOwner(auth, this.accessLog, 'users.suspend');
+    await this.perms.require(auth, 'users_groups', 'configure');
     return this.users.suspend(auth, idParam(id), parseBody(reasonBody, body).reason);
   }
 
@@ -162,34 +164,37 @@ export class UsersController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    await requireOwner(auth, this.accessLog, 'users.reactivate');
+    await this.perms.require(auth, 'users_groups', 'configure');
     return this.users.reactivate(auth, idParam(id), parseBody(reasonBody, body).reason);
   }
 
   @Post(':id/disable')
   @HttpCode(200)
   async disable(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
-    await requireOwner(auth, this.accessLog, 'users.disable');
+    await this.perms.require(auth, 'users_groups', 'configure');
     return this.users.disable(auth, idParam(id), parseBody(reasonBody, body).reason);
   }
 
   @Post(':id/pin')
   @HttpCode(204)
   async setPin(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
-    await requireOwner(auth, this.accessLog, 'users.set_pin');
+    await this.perms.require(auth, 'users_groups', 'configure');
     await this.users.setPin(auth, idParam(id), parseBody(z.object({ pin: z.string() }), body).pin);
   }
 }
 
+/** Postes : consultation selon « Paramètres officine » ; enregistrement et retrait réservés au titulaire. */
 @Controller('devices')
 export class DevicesController {
   constructor(
     private readonly devices: DevicesService,
     private readonly accessLog: AccessLogService,
+    private readonly perms: PermissionsService,
   ) {}
 
   @Get()
-  list(@CurrentAuth() auth: AuthContext) {
+  async list(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'settings', 'view');
     return this.devices.list(auth);
   }
 
@@ -213,11 +218,14 @@ export class DevicesController {
 
 @Controller('access-log')
 export class AccessLogController {
-  constructor(private readonly accessLog: AccessLogService) {}
+  constructor(
+    private readonly accessLog: AccessLogService,
+    private readonly perms: PermissionsService,
+  ) {}
 
   @Get()
   async list(@CurrentAuth() auth: AuthContext, @Query('limit') limit?: string) {
-    await requireOwner(auth, this.accessLog, 'access_log.list');
+    await this.perms.require(auth, 'audit_log', 'view');
     const n = Math.min(Math.max(Number(limit) || 100, 1), 500);
     return this.accessLog.list(auth.tenantId, n);
   }

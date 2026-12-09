@@ -28,7 +28,8 @@ export function governanceOp(
 }
 
 /**
- * Réservé au titulaire / gérant en S2. Remplacé par la matrice de permissions en S3.
+ * Réservé au titulaire / gérant : enregistrement et retrait des postes (ADR-0005).
+ * Les autres actions passent par la matrice de permissions (PermissionsService).
  * Tout refus est journalisé (PRD Epic B : « la tentative est journalisée »).
  */
 export async function requireOwner(
