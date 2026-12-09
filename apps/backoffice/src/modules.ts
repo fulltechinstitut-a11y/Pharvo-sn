@@ -35,6 +35,12 @@ export const MODULES: NavItem[] = [
     screen: 'roles',
     requires: [{ module: 'roles_permissions', action: 'view' }],
   },
+  {
+    label: 'Postes (appareils)',
+    sprint: 'S2',
+    screen: 'devices',
+    requires: [{ module: 'settings', action: 'view' }],
+  },
   { label: 'Caisses et sessions', sprint: 'S7' },
   { label: 'Validations en attente', sprint: 'S9' },
   {
@@ -64,11 +70,5 @@ export const MODULES: NavItem[] = [
       { module: 'roles_permissions', action: 'view' },
       { module: 'audit_log', action: 'view' },
     ],
-  },
-  {
-    label: 'Postes',
-    sprint: 'S2',
-    screen: 'devices',
-    requires: [{ module: 'settings', action: 'view' }],
   },
 ];

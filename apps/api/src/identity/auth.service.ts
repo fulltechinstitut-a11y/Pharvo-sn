@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import {
@@ -18,6 +19,7 @@ import {
 import { DatabaseService } from '../database/database.service';
 import { JournalService } from '../journal/journal.service';
 import { AccessLogService } from './access-log.service';
+import { DevicesService, type DeviceKind, type DeviceView } from './devices.service';
 import {
   LOCK_DURATION_MS,
   MAX_FAILED_ATTEMPTS,
@@ -86,7 +88,138 @@ export class AuthService {
     private readonly db: DatabaseService,
     private readonly accessLog: AccessLogService,
     private readonly journal: JournalService,
+    private readonly devices: DevicesService,
   ) {}
+
+  // --- Ajout d'un appareil par le titulaire -----------------------------------------------
+
+  /**
+   * Ajoute l'appareil utilisé au moyen du compte du titulaire : son identifiant, son mot de passe
+   * et le code de son application d'authentification. Remplace la recopie des codes du poste.
+   * Réservé au titulaire dont la double authentification est active : un mot de passe seul ne
+   * suffit jamais à faire entrer un nouvel appareil. Pour un appareil de back-office, la session
+   * du titulaire est ouverte dans la foulée (code déjà vérifié).
+   */
+  async enrollDevice(
+    input: { login: string; password: string; code: string; deviceName: string; kind: DeviceKind },
+    meta: RequestMeta,
+  ): Promise<{ device: DeviceView; secret: string; session: LoginResult | null }> {
+    const login = input.login.trim().toLowerCase();
+    // L'identifiant n'est unique que dans une officine : on cherche les titulaires de toutes les
+    // officines, puis le mot de passe départage.
+    const candidates = await this.db.withPlatform(async (client) => {
+      const { rows } = await client.query<{ tenant_id: string; id: string }>(
+        `SELECT tenant_id, id FROM users WHERE login = $1 AND is_owner`,
+        [login],
+      );
+      return rows;
+    });
+    const matches: { tenantId: string; user: UserRecord }[] = [];
+    for (const c of candidates) {
+      const user = await this.db.withTenant(c.tenant_id, (client) => this.getUser(client, c.id));
+      if (await verifySecret(user.password_hash, input.password)) {
+        matches.push({ tenantId: c.tenant_id, user });
+      } else {
+        await this.db.withTenant(c.tenant_id, async (client) => {
+          if (!(user.locked_until && user.locked_until > new Date())) {
+            await this.registerFailure(client, user);
+          }
+          await this.accessLog.recordWith(client, c.tenant_id, {
+            event: 'device.enroll_failure',
+            userId: user.id,
+            ip: meta.ip,
+            detail: { login, reason: 'bad_secret' },
+          });
+        });
+      }
+    }
+    if (!candidates.length) await verifySecret(null, input.password);
+    if (matches.length !== 1) throw INVALID_CREDENTIALS();
+    const { tenantId, user } = matches[0]!;
+
+    const outcome = await this.db.withTenant(
+      tenantId,
+      async (
+        client,
+      ): Promise<Outcome<{ device: DeviceView; secret: string; session: LoginResult | null }>> => {
+        const fail = async (reason: string, error: Error) => {
+          await this.accessLog.recordWith(client, tenantId, {
+            event: 'device.enroll_failure',
+            userId: user.id,
+            ip: meta.ip,
+            detail: { login, reason },
+          });
+          return { ok: false as const, error };
+        };
+        if (user.locked_until && user.locked_until > new Date()) {
+          return fail(
+            'locked',
+            new AccountLockedError('Compte verrouillé temporairement après plusieurs échecs'),
+          );
+        }
+        if (user.status !== 'active') return fail(`status_${user.status}`, INVALID_CREDENTIALS());
+        if (!user.mfa_enabled_at || !user.mfa_secret_enc) {
+          return fail(
+            'mfa_not_enrolled',
+            new ForbiddenError(
+              "Activez d'abord la double authentification depuis votre premier poste, puis recommencez",
+            ),
+          );
+        }
+        const lastStep = user.mfa_last_step === null ? null : Number(user.mfa_last_step);
+        const step = verifyTotp(decryptSecret(user.mfa_secret_enc), input.code, lastStep);
+        if (step === null) {
+          await this.registerFailure(client, user);
+          return fail(
+            'bad_mfa_code',
+            new UnauthorizedError('Code de vérification invalide', 'invalid_mfa_code'),
+          );
+        }
+        await client.query(
+          'UPDATE users SET failed_attempts = 0, locked_until = NULL, mfa_last_step = $2 WHERE id = $1',
+          [user.id, step],
+        );
+        // Le journal cite l'appareil à l'origine de l'opération : ici, l'appareil ajouté lui-même.
+        const newId = randomUUID();
+        const created = await this.devices.registerWith(
+          client,
+          { tenantId, userId: user.id, deviceId: newId },
+          input.deviceName,
+          input.kind,
+          newId,
+        );
+        let session: LoginResult | null = null;
+        let sessionId: string | null = null;
+        if (input.kind === 'backoffice') {
+          const token = randomToken();
+          const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+          const { rows } = await client.query<{ id: string }>(
+            `INSERT INTO auth_sessions (tenant_id, user_id, device_id, token_hash, method, mfa_verified, expires_at)
+             VALUES ($1, $2, $3, $4, 'password', true, $5) RETURNING id`,
+            [tenantId, user.id, created.device.id, sha256Hex(token), expiresAt],
+          );
+          sessionId = rows[0]!.id;
+          session = {
+            token,
+            expiresAt: expiresAt.toISOString(),
+            mfa: 'none',
+            user: { id: user.id, fullName: user.full_name, login: user.login, isOwner: true },
+          };
+        }
+        await this.accessLog.recordWith(client, tenantId, {
+          event: 'device.enrolled',
+          userId: user.id,
+          deviceId: created.device.id,
+          sessionId,
+          ip: meta.ip,
+          detail: { kind: input.kind, name: created.device.name },
+        });
+        return { ok: true, value: { ...created, session } };
+      },
+    );
+    if (!outcome.ok) throw outcome.error;
+    return outcome.value;
+  }
 
   // --- Connexion --------------------------------------------------------------------------
 

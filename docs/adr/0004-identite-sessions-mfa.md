@@ -41,3 +41,20 @@ titulaire, suspension effective en moins de 60 s, journal des connexions, postes
   En production, ce rôle doit avoir `BYPASSRLS` ; l'API métier ne s'en sert pour rien d'autre.
 - La réinitialisation de la MFA d'un titulaire (téléphone perdu) est une procédure de support,
   à définir.
+
+## Complément (2026-12-09) — Ajout d'un appareil avec le compte du titulaire
+
+Recopier l'identifiant (36 caractères) et le secret (43 caractères) d'un poste s'est révélé
+bloquant sur téléphone et tablette. Un appareil peut désormais être ajouté depuis l'écran de
+première ouverture (`POST /auth/enroll-device`) avec **l'identifiant, le mot de passe et le code
+MFA du titulaire**. Garde-fous :
+
+- réservé au titulaire dont la double authentification est active : un mot de passe seul ne fait
+  jamais entrer un appareil ;
+- le code MFA ne peut pas être rejoué ; les échecs comptent pour le verrouillage du compte et sont
+  journalisés (`device.enroll_failure`) ; l'ajout est inscrit au journal (`device.registered`) et
+  au journal des accès (`device.enrolled`) ;
+- un appareil de back-office ouvre directement la session du titulaire ; un poste de caisse n'ouvre
+  aucune session : chaque caissier se connecte ensuite avec son propre identifiant.
+
+Les codes du poste restent possibles pour un poste préparé à l'avance (menu « Postes »).

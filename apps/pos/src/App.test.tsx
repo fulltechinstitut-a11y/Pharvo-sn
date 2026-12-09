@@ -59,7 +59,7 @@ describe('Poste de caisse', () => {
   it('demande l’identité du poste à la première ouverture', () => {
     mockApi({});
     render(<App />);
-    expect(screen.getByText('Enregistrer ce poste de caisse')).toBeTruthy();
+    expect(screen.getByText('Ajouter ce poste de caisse', { selector: 'h1,h2' })).toBeTruthy();
   });
 
   it('ouvre la session par PIN et affiche le caissier, ses rôles et son équipe', async () => {
