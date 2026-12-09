@@ -315,7 +315,12 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
     expect(s.totals).toEqual({
       saleCount: 2,
       salesTotalXof: 3000,
-      byMethod: { cash: 1000, wave: 500, orange_money: 0, card: 1500 },
+      byMethod: { cash: 1000, wave: 500, orange_money: 0, card: 1500, credit: 0 },
+      repayments: {
+        count: 0,
+        totalXof: 0,
+        byMethod: { cash: 0, wave: 0, orange_money: 0, card: 0 },
+      },
       expectedCashXof: 21_000,
     });
   });

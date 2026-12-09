@@ -42,7 +42,12 @@ export class AccountLockedError extends AppError {
 /** L'action demande la co-signature d'une personne habilitée (ex. pharmacien, ordonnance). */
 export class ApprovalRequiredError extends AppError {
   readonly status = 403;
-  readonly code = 'approval_required';
+  readonly code: string;
+  /** `credit_approval_required` : crédit au-delà du plafond du client (ADR-0012). */
+  constructor(message: string, code = 'approval_required') {
+    super(message);
+    this.code = code;
+  }
 }
 
 /** Essai terminé, abonnement échu ou officine suspendue : accès bloqué (ADR-0010). */

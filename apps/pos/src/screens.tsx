@@ -16,6 +16,7 @@ import {
 } from './Cash';
 import { deviceStore } from './device';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
+import { RepaymentDialog } from './Customers';
 import { SaleScreen } from './Sale';
 
 /**
@@ -514,6 +515,7 @@ export function Home({
   const [session, setSession] = useState<CashSession | null | undefined>(undefined);
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState<CashSession | null>(null);
+  const [repaying, setRepaying] = useState(false);
   useIdle(lockMs, onLock);
 
   useEffect(() => {
@@ -532,6 +534,7 @@ export function Home({
     (perms?.permissions ?? []).some((p) => p.module === module && p.action === action);
   const canSell = has('sales', 'create');
   const canOpenCash = has('cash_session', 'create');
+  const canCredit = has('customers', 'create');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -568,7 +571,9 @@ export function Home({
   } else if (session === null) {
     main = <OpenCashSession onOpened={setSession} />;
   } else {
-    main = <SaleScreen onSold={reloadSession} onSessionLost={reloadSession} />;
+    main = (
+      <SaleScreen onSold={reloadSession} onSessionLost={reloadSession} canCredit={canCredit} />
+    );
   }
 
   return (
@@ -578,6 +583,11 @@ export function Home({
         {session && !closed && (
           <div className="border-b border-slate-200 pb-4">
             <CashSummary session={session} onClose={() => setClosing(true)} />
+            {canCredit && (
+              <Button variant="secondary" className="mt-2 w-full" onClick={() => setRepaying(true)}>
+                Remboursement de crédit
+              </Button>
+            )}
           </div>
         )}
         <div>
@@ -624,6 +634,7 @@ export function Home({
           caisse reste ouverte pendant le verrouillage.
         </p>
       </aside>
+      {repaying && <RepaymentDialog onClose={() => setRepaying(false)} onRepaid={reloadSession} />}
       {closing && session && (
         <CloseCashSession
           session={session}

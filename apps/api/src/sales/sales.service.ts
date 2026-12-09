@@ -3,18 +3,20 @@ import {
   checkPayments,
   dakarToday,
   evaluatePermission,
+  exceedsLimit,
   lineTotal,
   pickFefo,
   regulatorySchema,
   saleTotal,
   type PaymentMethod,
+  type PermissionModule,
   type SaleInput,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { now, PermissionsService } from '../access/permissions.service';
+import { requireOpenCashSession } from '../cash/open-session';
 import {
   ApprovalRequiredError,
-  CashSessionRequiredError,
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -41,6 +43,9 @@ export interface SaleView {
   changeXof: number;
   prescriptionRef: string | null;
   prescriptionValidatedByName: string | null;
+  /** Client identifié (vente à crédit ou suivi). */
+  customerName: string | null;
+  creditApprovedByName: string | null;
   lines: {
     lineNo: number;
     productId: string;
@@ -58,7 +63,7 @@ export interface SaleView {
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: Error };
 
 /**
- * Vente au comptoir payée comptant (S6a, ADR-0009).
+ * Vente au comptoir (S6a, ADR-0009), avec part à crédit possible (S6b-1, ADR-0012).
  * Tout se fait dans une seule transaction : contrôles, opération au journal, vente, lignes,
  * paiements et sorties de stock. Si un contrôle échoue, rien n'est enregistré.
  */
@@ -91,22 +96,8 @@ export class SalesService {
           return { ok: true, value: input.clientSaleId };
         }
 
-        // Session de caisse de l'auteur, sur ce poste (ADR-0011). Verrou partagé : une fermeture
-        // de session attend la fin des ventes en cours.
-        const { rows: sessions } = await client.query<{ id: string; device_id: string }>(
-          `SELECT id, device_id FROM cash_sessions
-           WHERE user_id = $1 AND status = 'open' FOR SHARE`,
-          [auth.userId],
-        );
-        const cashSession = sessions[0];
-        if (!cashSession) {
-          throw new CashSessionRequiredError('Ouvrez votre caisse (fonds initial) avant de vendre');
-        }
-        if (cashSession.device_id !== auth.deviceId) {
-          throw new ConflictError(
-            "Votre session de caisse est ouverte sur un autre poste : vendez depuis ce poste ou fermez-la d'abord",
-          );
-        }
+        // Session de caisse de l'auteur, sur ce poste (ADR-0011).
+        const cashSessionId = await requireOpenCashSession(client, auth);
 
         // Produits : actifs, au prix affiché.
         const productIds = [...new Set(input.lines.map((l) => l.productId))];
@@ -139,14 +130,62 @@ export class SalesService {
           regulatorySchema.safeParse(byId.get(id)!.regulatory).data?.prescriptionRequired ?? false;
 
         const total = saleTotal(input.lines);
-        const pay = checkPayments(total, input.payments, input.cashTenderedXof);
+        const pay = checkPayments(total, input.payments, input.cashTenderedXof, input.customerId);
         if (pay.problems.length) throw new ValidationError(pay.problems[0]!);
+
+        // Crédit client (ADR-0012) : fiche verrouillée, plafond, sinon validation d'un pharmacien.
+        let creditApprovedBy: string | null = null;
+        if (input.customerId) {
+          const { rows: found } = await client.query<{
+            full_name: string;
+            credit_limit_xof: string;
+            balance: string;
+          }>(
+            `SELECT c.full_name, c.credit_limit_xof,
+                    coalesce((SELECT sum(CASE WHEN e.kind = 'sale' THEN e.amount_xof
+                                              ELSE -e.amount_xof END)
+                              FROM customer_credit_entries e WHERE e.customer_id = c.id), 0)
+                      AS balance
+             FROM customers c WHERE c.id = $1 FOR UPDATE OF c`,
+            [input.customerId],
+          );
+          const customer = found[0];
+          if (!customer) throw new NotFoundError('Client introuvable');
+          if (pay.credit > 0) {
+            await this.perms.require(auth, 'customers', 'create');
+            const limit = Number(customer.credit_limit_xof);
+            const balance = Number(customer.balance);
+            if (exceedsLimit(limit, balance, pay.credit)) {
+              const available = Math.max(0, limit - balance);
+              const result = await this.approver(client, auth, {
+                module: 'customers',
+                approver: input.creditApprover,
+                missing: new ApprovalRequiredError(
+                  `Crédit au-delà du plafond de « ${customer.full_name} » (${available} F disponibles) : un pharmacien doit valider`,
+                  'credit_approval_required',
+                ),
+                refusedEvent: 'sale.credit_refused',
+                noPermission: "Ce compte n'est pas habilité à valider un dépassement de crédit",
+              });
+              if (!result.ok) return result;
+              creditApprovedBy = result.value;
+            }
+          }
+        }
 
         // Ordonnance : le caissier habilité valide lui-même, sinon un pharmacien co-signe.
         let validatedBy: string | null = null;
         const prescriptionLines = input.lines.filter((l) => needsPrescription(l.productId));
         if (prescriptionLines.length) {
-          const result = await this.prescriptionValidator(client, auth, input);
+          const result = await this.approver(client, auth, {
+            module: 'sales',
+            approver: input.prescription?.approver ?? null,
+            missing: new ApprovalRequiredError(
+              'Médicament sur ordonnance : un pharmacien doit valider la vente',
+            ),
+            refusedEvent: 'sale.prescription_refused',
+            noPermission: "Ce compte n'est pas habilité à valider les ordonnances",
+          });
           if (!result.ok) return result;
           validatedBy = result.value;
         }
@@ -205,9 +244,12 @@ export class SalesService {
             cashTenderedXof: input.cashTenderedXof,
             prescriptionRef: input.prescription?.reference ?? null,
             prescriptionValidatedBy: validatedBy,
+            customerId: input.customerId,
+            creditXof: pay.credit,
+            creditApprovedBy,
           }),
           id: input.clientSaleId,
-          cashSessionId: cashSession.id,
+          cashSessionId,
           amountXof: total,
         };
         await this.journal.appendWith(client, auth.tenantId, op);
@@ -217,8 +259,9 @@ export class SalesService {
         );
         await client.query(
           `INSERT INTO sales (id, tenant_id, sale_no, device_id, total_xof, cash_tendered_xof,
-             change_xof, prescription_ref, prescription_validated_by, created_by, cash_session_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+             change_xof, prescription_ref, prescription_validated_by, created_by, cash_session_id,
+             customer_id, credit_approved_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
           [
             op.id,
             auth.tenantId,
@@ -230,7 +273,9 @@ export class SalesService {
             prescriptionLines.length ? (input.prescription?.reference ?? null) : null,
             validatedBy,
             auth.userId,
-            cashSession.id,
+            cashSessionId,
+            input.customerId,
+            creditApprovedBy,
           ],
         );
         for (const [i, line] of input.lines.entries()) {
@@ -266,6 +311,14 @@ export class SalesService {
             [auth.tenantId, op.id, p.method, p.amountXof, p.reference],
           );
         }
+        if (pay.credit > 0) {
+          await client.query(
+            `INSERT INTO customer_credit_entries (id, tenant_id, customer_id, kind, amount_xof,
+               sale_id, cash_session_id, created_by, created_at)
+             VALUES ($1, $2, $3, 'sale', $4, $1, $5, $6, $7)`,
+            [op.id, auth.tenantId, input.customerId, pay.credit, cashSessionId, auth.userId, now()],
+          );
+        }
         return { ok: true, value: op.id };
       },
     );
@@ -273,25 +326,30 @@ export class SalesService {
     return this.get(auth, outcome.value);
   }
 
-  /** Qui valide la délivrance sur ordonnance : le caissier s'il en a le droit, sinon le co-signataire. */
-  private async prescriptionValidator(
+  /**
+   * Qui valide (ordonnance, dépassement de crédit) : l'auteur s'il en a le droit, sinon un
+   * co-signataire habilité, identifié par son code. Chaque refus est journalisé.
+   */
+  private async approver(
     client: PoolClient,
     auth: AuthContext,
-    input: SaleInput,
+    opts: {
+      module: PermissionModule;
+      approver: { login: string; secret: string } | null;
+      missing: Error;
+      refusedEvent: string;
+      noPermission: string;
+    },
   ): Promise<Outcome<string>> {
     const at = now();
-    if (await this.canValidate(client, auth, auth.userId, auth.isOwner, at)) {
+    if (await this.canValidate(client, auth, opts.module, auth.userId, auth.isOwner, at)) {
       return { ok: true, value: auth.userId };
     }
-    const approver = input.prescription?.approver;
-    if (!approver) {
-      throw new ApprovalRequiredError(
-        'Médicament sur ordonnance : un pharmacien doit valider la vente',
-      );
-    }
+    const approver = opts.approver;
+    if (!approver) throw opts.missing;
     const refuse = async (reason: string, message: string): Promise<Outcome<string>> => {
       await this.accessLog.recordWith(client, auth.tenantId, {
-        event: 'sale.prescription_refused',
+        event: opts.refusedEvent,
         userId: auth.userId,
         deviceId: auth.deviceId,
         sessionId: auth.sessionId,
@@ -311,8 +369,8 @@ export class SalesService {
     if (check.userId === auth.userId) {
       return refuse('self', 'Le pharmacien qui valide doit être une autre personne');
     }
-    if (!(await this.canValidate(client, auth, check.userId, check.isOwner, at))) {
-      return refuse('no_permission', "Ce compte n'est pas habilité à valider les ordonnances");
+    if (!(await this.canValidate(client, auth, opts.module, check.userId, check.isOwner, at))) {
+      return refuse('no_permission', opts.noPermission);
     }
     return { ok: true, value: check.userId };
   }
@@ -320,13 +378,14 @@ export class SalesService {
   private async canValidate(
     client: PoolClient,
     auth: AuthContext,
+    module: PermissionModule,
     userId: string,
     isOwner: boolean,
     at: Date,
   ): Promise<boolean> {
     if (isOwner) return true;
     const eff = await this.perms.effectiveWith(client, { userId, isOwner }, at);
-    return evaluatePermission(eff.permissions, 'sales', 'validate', {
+    return evaluatePermission(eff.permissions, module, 'validate', {
       now: at,
       deviceId: auth.deviceId,
       activeGroupIds: eff.activeGroups.map((g) => g.id),
@@ -369,15 +428,20 @@ export class SalesService {
       change_xof: string;
       prescription_ref: string | null;
       validated_by_name: string | null;
+      customer_name: string | null;
+      credit_approved_by_name: string | null;
     }>(
       `SELECT s.id, s.sale_no, t.name AS pharmacy_name, s.created_at, s.created_by, u.full_name AS created_by_name,
               d.name AS device_name, s.total_xof, s.cash_tendered_xof, s.change_xof,
-              s.prescription_ref, v.full_name AS validated_by_name
+              s.prescription_ref, v.full_name AS validated_by_name,
+              c.full_name AS customer_name, ca.full_name AS credit_approved_by_name
        FROM sales s
        JOIN tenants t ON t.id = s.tenant_id
        JOIN users u ON u.id = s.created_by
        JOIN devices d ON d.id = s.device_id
        LEFT JOIN users v ON v.id = s.prescription_validated_by
+       LEFT JOIN customers c ON c.id = s.customer_id
+       LEFT JOIN users ca ON ca.id = s.credit_approved_by
        WHERE s.id = ANY($1::uuid[])
        ORDER BY s.sale_no DESC`,
       [ids],
@@ -413,7 +477,7 @@ export class SalesService {
     }>(
       `SELECT sale_id, method, amount_xof, reference FROM sale_payments
        WHERE sale_id = ANY($1::uuid[])
-       ORDER BY array_position(ARRAY['cash','wave','orange_money','card'], method)`,
+       ORDER BY array_position(ARRAY['cash','wave','orange_money','card','credit'], method)`,
       [ids],
     );
     const day = (d: Date | string) =>
@@ -431,6 +495,8 @@ export class SalesService {
       changeXof: Number(s.change_xof),
       prescriptionRef: s.prescription_ref,
       prescriptionValidatedByName: s.validated_by_name,
+      customerName: s.customer_name,
+      creditApprovedByName: s.credit_approved_by_name,
       lines: lines
         .filter((l) => l.sale_id === s.id)
         .map((l) => ({

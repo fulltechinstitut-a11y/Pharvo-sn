@@ -41,7 +41,8 @@ const SESSION: CashSession = {
   totals: {
     saleCount: 2,
     salesTotalXof: 3_000,
-    byMethod: { cash: 1_000, wave: 500, orange_money: 0, card: 1_500 },
+    byMethod: { cash: 1_000, wave: 500, orange_money: 0, card: 1_500, credit: 0 },
+    repayments: { count: 0, totalXof: 0, byMethod: { cash: 0, wave: 0, orange_money: 0, card: 0 } },
     expectedCashXof: 21_000,
   },
 };

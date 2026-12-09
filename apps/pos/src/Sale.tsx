@@ -4,10 +4,13 @@ import {
   PAYMENT_METHODS,
   PAYMENT_REFERENCE_REQUIRED,
   saleTotal,
+  SETTLEMENT_METHODS,
+  exceedsLimit,
   type PaymentMethod,
 } from '@pharvo/domain';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, get, post } from './api';
+import { CustomerCard, CustomerPicker, type Customer } from './Customers';
 import { Button, ErrorBox, errorMessage, inputClass } from './ui';
 
 /** Produit tel que renvoyé par le catalogue (champs utiles à la caisse). */
@@ -33,6 +36,8 @@ export interface SaleView {
   changeXof: number;
   prescriptionRef: string | null;
   prescriptionValidatedByName: string | null;
+  customerName: string | null;
+  creditApprovedByName: string | null;
   lines: {
     lineNo: number;
     productName: string;
@@ -60,11 +65,17 @@ const newId = () => crypto.randomUUID();
  * Écran de vente au comptoir (S6a) : recherche ou scan, panier, encaissement, ticket.
  * onSold : la vente est enregistrée (mise à jour du fonds de caisse). onSessionLost : la session
  * de caisse n'est plus ouverte (fermée ailleurs) : retour à l'ouverture de caisse.
+ * canCredit : la personne peut laisser une part à crédit à un client (S6b-1).
  */
 export function SaleScreen({
   onSold,
   onSessionLost,
-}: { onSold?: (sale: SaleView) => void; onSessionLost?: () => void } = {}) {
+  canCredit = false,
+}: {
+  onSold?: (sale: SaleView) => void;
+  onSessionLost?: () => void;
+  canCredit?: boolean;
+} = {}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [step, setStep] = useState<'cart' | 'pay'>('cart');
   const [done, setDone] = useState<SaleView | null>(null);
@@ -126,6 +137,7 @@ export function SaleScreen({
             onSold?.(sale);
           }}
           onSessionLost={onSessionLost}
+          canCredit={canCredit}
         />
       )}
     </section>
@@ -296,7 +308,9 @@ function Cart({ lines, onQty }: { lines: CartLine[]; onQty: (id: string, q: numb
 }
 
 type Amounts = Record<PaymentMethod, string>;
-const EMPTY: Amounts = { cash: '', wave: '', orange_money: '', card: '' };
+const EMPTY: Amounts = { cash: '', wave: '', orange_money: '', card: '', credit: '' };
+
+type Approver = { login: string; secret: string };
 
 function Payment({
   lines,
@@ -304,37 +318,62 @@ function Payment({
   onBack,
   onDone,
   onSessionLost,
+  canCredit,
 }: {
   lines: CartLine[];
   total: number;
   onBack: () => void;
   onDone: (s: SaleView) => void;
   onSessionLost?: () => void;
+  canCredit: boolean;
 }) {
   // Même identifiant à chaque nouvel essai : la vente n'est jamais enregistrée deux fois.
   const [clientSaleId] = useState(newId);
   const [amounts, setAmounts] = useState<Amounts>({ ...EMPTY, cash: String(total) });
   const [refs, setRefs] = useState<Amounts>(EMPTY);
   const [tendered, setTendered] = useState('');
+  const [customer, setCustomer] = useState<Customer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [approval, setApproval] = useState(false);
+  // Validation demandée par l'API : ordonnance, ou crédit au-delà du plafond.
+  const [approval, setApproval] = useState<'rx' | 'credit' | null>(null);
+  const [prescription, setPrescription] = useState<{
+    reference: string | null;
+    approver: Approver;
+  } | null>(null);
+  const [creditApprover, setCreditApprover] = useState<Approver | null>(null);
   const needsRx = lines.some((l) => l.product.regulatory.prescriptionRequired);
+  const methods: readonly PaymentMethod[] = canCredit ? PAYMENT_METHODS : SETTLEMENT_METHODS;
 
-  const payments = PAYMENT_METHODS.filter((m) => (toInt(amounts[m]) ?? 0) > 0).map((m) => ({
-    method: m,
-    amountXof: toInt(amounts[m])!,
-    reference: refs[m].trim() || null,
-  }));
+  const payments = methods
+    .filter((m) => (toInt(amounts[m]) ?? 0) > 0)
+    .map((m) => ({
+      method: m,
+      amountXof: toInt(amounts[m])!,
+      reference: refs[m].trim() || null,
+    }));
   const tenderedXof = toInt(tendered);
-  const check = checkPayments(total, payments, tenderedXof);
+  const check = checkPayments(total, payments, tenderedXof, customer?.id ?? null);
+  const overLimit =
+    customer !== null &&
+    check.credit > 0 &&
+    exceedsLimit(customer.creditLimitXof, customer.balanceXof, check.credit);
 
   const only = (m: PaymentMethod) => {
     setAmounts({ ...EMPTY, [m]: String(total) });
     if (m !== 'cash') setTendered('');
   };
 
-  const submit = async (prescription: unknown = null) => {
+  const submit = async (
+    next: {
+      prescription?: typeof prescription;
+      creditApprover?: Approver | null;
+    } = {},
+  ) => {
+    const rx = next.prescription !== undefined ? next.prescription : prescription;
+    const credit = next.creditApprover !== undefined ? next.creditApprover : creditApprover;
+    setPrescription(rx);
+    setCreditApprover(credit);
     setBusy(true);
     setError(null);
     try {
@@ -347,12 +386,19 @@ function Payment({
         })),
         payments,
         cashTenderedXof: tenderedXof,
-        prescription,
+        customerId: check.credit > 0 ? (customer?.id ?? null) : null,
+        creditApprover: check.credit > 0 ? credit : null,
+        prescription: rx,
       });
       onDone(sale);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'approval_required') setApproval(true);
-      else if (e instanceof ApiError && e.code === 'cash_session_required' && onSessionLost)
+      if (e instanceof ApiError && e.code === 'approval_required') {
+        setPrescription(null);
+        setApproval('rx');
+      } else if (e instanceof ApiError && e.code === 'credit_approval_required') {
+        setCreditApprover(null);
+        setApproval('credit');
+      } else if (e instanceof ApiError && e.code === 'cash_session_required' && onSessionLost)
         onSessionLost();
       else setError(errorMessage(e));
     } finally {
@@ -368,7 +414,7 @@ function Payment({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {PAYMENT_METHODS.map((m) => (
+        {methods.map((m) => (
           <Button key={m} variant="secondary" onClick={() => only(m)}>
             Tout en {PAYMENT_METHOD_LABELS[m]}
           </Button>
@@ -376,8 +422,13 @@ function Payment({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {PAYMENT_METHODS.map((m) => (
-          <fieldset key={m} className="space-y-2 rounded-xl p-3 ring-1 ring-slate-200">
+        {methods.map((m) => (
+          <fieldset
+            key={m}
+            className={`min-w-0 space-y-2 rounded-xl p-3 ring-1 ring-slate-200 ${
+              m === 'credit' ? 'sm:col-span-2' : ''
+            }`}
+          >
             <legend className="px-1 text-sm font-medium">{PAYMENT_METHOD_LABELS[m]}</legend>
             <input
               aria-label={`Montant ${PAYMENT_METHOD_LABELS[m]}`}
@@ -406,6 +457,19 @@ function Payment({
                 onChange={(e) => setTendered(e.target.value)}
               />
             )}
+            {m === 'credit' &&
+              check.credit > 0 &&
+              (customer ? (
+                <CustomerCard customer={customer} onChange={() => setCustomer(null)} />
+              ) : (
+                <CustomerPicker onPick={setCustomer} />
+              ))}
+            {m === 'credit' && overLimit && (
+              <p className="text-sm text-amber-800">
+                Au-delà du plafond ({fmt(customer.availableXof)} disponibles) : un pharmacien
+                habilité devra valider.
+              </p>
+            )}
           </fieldset>
         ))}
       </div>
@@ -415,6 +479,12 @@ function Payment({
           <span>Payé</span>
           <span className="font-semibold">{fmt(check.paid)}</span>
         </div>
+        {check.credit > 0 && (
+          <div className="mt-1 flex justify-between">
+            <span>Dont à crédit</span>
+            <span className="font-semibold">{fmt(check.credit)}</span>
+          </div>
+        )}
         {check.change > 0 && (
           <div className="mt-1 flex justify-between text-lg">
             <span>Monnaie à rendre</span>
@@ -433,7 +503,7 @@ function Payment({
         )}
       </div>
 
-      <ErrorBox error={error} />
+      <ErrorBox error={approval ? null : error} />
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
         <Button variant="secondary" onClick={onBack} disabled={busy}>
           Retour au panier
@@ -449,13 +519,22 @@ function Payment({
 
       {approval && (
         <PharmacistApproval
+          key={approval}
+          kind={approval}
+          customerName={customer?.fullName ?? ''}
           busy={busy}
           error={error}
           onCancel={() => {
-            setApproval(false);
+            setApproval(null);
             setError(null);
           }}
-          onSubmit={(prescription) => void submit(prescription)}
+          onSubmit={(reference, approver) => {
+            void submit(
+              approval === 'rx'
+                ? { prescription: { reference, approver } }
+                : { creditApprover: approver },
+            );
+          }}
         />
       )}
     </div>
@@ -463,15 +542,19 @@ function Payment({
 }
 
 function PharmacistApproval({
+  kind,
+  customerName,
   busy,
   error,
   onCancel,
   onSubmit,
 }: {
+  kind: 'rx' | 'credit';
+  customerName: string;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
-  onSubmit: (p: { reference: string | null; approver: { login: string; secret: string } }) => void;
+  onSubmit: (reference: string | null, approver: Approver) => void;
 }) {
   const [reference, setReference] = useState('');
   const [login, setLogin] = useState('');
@@ -487,24 +570,27 @@ function PharmacistApproval({
         className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl sm:p-6"
         onSubmit={(e) => {
           e.preventDefault();
-          onSubmit({ reference: reference.trim() || null, approver: { login, secret } });
+          onSubmit(reference.trim() || null, { login, secret });
         }}
       >
         <h2 id="rx-title" className="text-lg font-semibold">
           Validation par un pharmacien
         </h2>
         <p className="text-sm text-slate-600">
-          Le panier contient un médicament sur ordonnance. Un pharmacien habilité vérifie
-          l’ordonnance et saisit ses identifiants. Son nom figurera sur la vente.
+          {kind === 'rx'
+            ? 'Le panier contient un médicament sur ordonnance. Un pharmacien habilité vérifie l’ordonnance et saisit ses identifiants. Son nom figurera sur la vente.'
+            : `Le crédit dépasse le plafond de ${customerName}. Un pharmacien habilité accepte ce dépassement en saisissant ses identifiants. Son nom figurera sur la vente.`}
         </p>
-        <label className="block text-sm font-medium">
-          N° ou référence de l’ordonnance (facultatif)
-          <input
-            className={`${inputClass} mt-1`}
-            value={reference}
-            onChange={(e) => setReference(e.target.value)}
-          />
-        </label>
+        {kind === 'rx' && (
+          <label className="block text-sm font-medium">
+            N° ou référence de l’ordonnance (facultatif)
+            <input
+              className={`${inputClass} mt-1`}
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+            />
+          </label>
+        )}
         <label className="block text-sm font-medium">
           Identifiant du pharmacien
           <input
@@ -532,7 +618,7 @@ function PharmacistApproval({
             Annuler
           </Button>
           <Button type="submit" disabled={busy || !login || !secret}>
-            Valider la délivrance
+            {kind === 'rx' ? 'Valider la délivrance' : 'Accepter le crédit'}
           </Button>
         </div>
       </form>
@@ -604,6 +690,8 @@ function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
             </div>
           </>
         )}
+        {sale.customerName && <div className="mt-2">Client : {sale.customerName}</div>}
+        {sale.creditApprovedByName && <div>Crédit accepté par {sale.creditApprovedByName}</div>}
         {sale.prescriptionValidatedByName && (
           <div className="mt-2">
             Délivrance sur ordonnance validée par {sale.prescriptionValidatedByName}

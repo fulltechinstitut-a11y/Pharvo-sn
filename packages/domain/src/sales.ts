@@ -1,19 +1,25 @@
 import { z } from 'zod';
 
 /**
- * Vente au comptoir (PRD D-01, D-02, F-03, F-04 ; sprint S6a). Une vente est payée en totalité,
- * en un ou plusieurs moyens. Le crédit client et le tiers payant arrivent avec le S6b.
+ * Vente au comptoir (PRD D-01, D-02, F-03, F-04 ; sprints S6a, S6b). Une vente est réglée en
+ * totalité, en un ou plusieurs moyens ; la part « crédit client » est due par un client identifié
+ * (ADR-0012). Le tiers payant arrive ensuite.
  * Les montants sont des entiers en francs CFA (ADR-0003).
  */
 
-export const PAYMENT_METHODS = ['cash', 'wave', 'orange_money', 'card'] as const;
+export const PAYMENT_METHODS = ['cash', 'wave', 'orange_money', 'card', 'credit'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** Moyens qui encaissent réellement de l'argent (tous sauf le crédit client). */
+export const SETTLEMENT_METHODS = ['cash', 'wave', 'orange_money', 'card'] as const;
+export type SettlementMethod = (typeof SETTLEMENT_METHODS)[number];
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   cash: 'Espèces',
   wave: 'Wave',
   orange_money: 'Orange Money',
   card: 'Carte bancaire',
+  credit: 'Crédit client',
 };
 
 /**
@@ -25,6 +31,7 @@ export const PAYMENT_REFERENCE_REQUIRED: Record<PaymentMethod, boolean> = {
   wave: true,
   orange_money: true,
   card: false,
+  credit: false,
 };
 
 export const MAX_SALE_LINES = 100;
@@ -55,6 +62,11 @@ export const salePaymentInputSchema = z
   })
   .strict();
 
+/** Identifiant et code (PIN ou mot de passe) d'un pharmacien qui co-signe. */
+export const approverSchema = z
+  .object({ login: z.string().trim().min(1).max(40), secret: z.string().min(1).max(200) })
+  .strict();
+
 export const saleInputSchema = z
   .object({
     /** Identifiant choisi par le poste : renvoyer la même vente ne l'enregistre qu'une fois. */
@@ -63,6 +75,10 @@ export const saleInputSchema = z
     payments: z.array(salePaymentInputSchema).min(1).max(4),
     /** Espèces remises par le client (pour calculer la monnaie) ; au moins le montant espèces. */
     cashTenderedXof: xof.nullable().default(null),
+    /** Client identifié : obligatoire pour une part en crédit. */
+    customerId: z.string().uuid().nullable().default(null),
+    /** Co-signature d'un pharmacien quand le crédit dépasse le plafond du client. */
+    creditApprover: approverSchema.nullable().default(null),
     prescription: z
       .object({
         reference: z
@@ -73,11 +89,7 @@ export const saleInputSchema = z
           .default(null)
           .transform((v) => (v ? v : null)),
         /** Co-signature d'un pharmacien quand le caissier n'est pas habilité à valider. */
-        approver: z
-          .object({ login: z.string().trim().min(1).max(40), secret: z.string().min(1).max(200) })
-          .strict()
-          .nullable()
-          .default(null),
+        approver: approverSchema.nullable().default(null),
       })
       .strict()
       .nullable()
@@ -101,6 +113,8 @@ export interface PaymentCheck {
   total: number;
   paid: number;
   cash: number;
+  /** Part laissée à crédit au client. */
+  credit: number;
   /** Monnaie à rendre (espèces remises − part espèces). */
   change: number;
   problems: string[];
@@ -114,10 +128,13 @@ export function checkPayments(
   total: number,
   payments: readonly Pick<SalePaymentInput, 'method' | 'amountXof' | 'reference'>[],
   cashTenderedXof: number | null,
+  customerId: string | null = null,
 ): PaymentCheck {
   const problems: string[] = [];
   const paid = payments.reduce((s, p) => s + p.amountXof, 0);
   const cash = payments.filter((p) => p.method === 'cash').reduce((s, p) => s + p.amountXof, 0);
+  const credit = payments.filter((p) => p.method === 'credit').reduce((s, p) => s + p.amountXof, 0);
+  if (credit > 0 && !customerId) problems.push('Choisissez le client pour la part à crédit');
   const methods = payments.map((p) => p.method);
   if (new Set(methods).size !== methods.length)
     problems.push('Un même moyen de paiement est saisi deux fois');
@@ -140,5 +157,5 @@ export function checkPayments(
       problems.push('Les espèces remises sont inférieures à la part en espèces');
     else change = cashTenderedXof - cash;
   }
-  return { total, paid, cash, change, problems };
+  return { total, paid, cash, credit, change, problems };
 }

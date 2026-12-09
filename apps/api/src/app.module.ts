@@ -10,6 +10,7 @@ import { ReceptionModule } from './reception/reception.module';
 import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
 import { CashModule } from './cash/cash.module';
+import { CustomersModule } from './customers/customers.module';
 import { TenantsModule } from './tenants/tenants.module';
 
 @Module({
@@ -22,6 +23,7 @@ import { TenantsModule } from './tenants/tenants.module';
     ReceptionModule,
     SalesModule,
     CashModule,
+    CustomersModule,
     PlatformModule,
   ],
   controllers: [HealthController],
