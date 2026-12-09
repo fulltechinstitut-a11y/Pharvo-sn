@@ -1,6 +1,6 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { Pool, types, type PoolClient } from 'pg';
-import { pgConfigFromEnv } from './pg-config';
+import { pgConfigFromEnv, poolMaxFromEnv } from './pg-config';
 
 // Une colonne DATE (ex. péremption d'un lot) est une date de calendrier, sans heure ni fuseau :
 // on la garde telle quelle (« AAAA-MM-JJ ») au lieu d'en faire un Date JavaScript, qui la
@@ -15,7 +15,9 @@ export class DatabaseService implements OnModuleDestroy {
 
   constructor() {
     const config = pgConfigFromEnv();
-    this.pool = config ? new Pool({ ...config, max: 10 }) : null;
+    this.pool = config
+      ? new Pool({ ...config, max: poolMaxFromEnv(), idleTimeoutMillis: 10_000 })
+      : null;
   }
 
   /** Vrai si la base répond ; faux si elle est injoignable ou non configurée. */

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { pgConfigFromEnv } from '../src/database/pg-config';
+import { pgConfigFromEnv, poolMaxFromEnv } from '../src/database/pg-config';
 
 describe('pgConfigFromEnv', () => {
   it('renvoie null sans DATABASE_URL', () => {
@@ -29,5 +29,24 @@ describe('pgConfigFromEnv', () => {
       ca: expect.stringContaining('BEGIN CERTIFICATE'),
       rejectUnauthorized: true,
     });
+  });
+
+  it('accepte le certificat sous forme de texte, même avec des « \\n » littéraux', () => {
+    const config = pgConfigFromEnv({
+      DATABASE_URL: 'postgresql://u:p@db.example:6543/postgres?sslmode=require',
+      DATABASE_SSL_CA_PEM: '-----BEGIN CERTIFICATE-----\\nTEST\\n-----END CERTIFICATE-----',
+    });
+    expect(config?.connectionString).not.toContain('sslmode');
+    expect(config?.ssl).toEqual({
+      ca: '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----',
+      rejectUnauthorized: true,
+    });
+  });
+
+  it('borne la taille du pool', () => {
+    expect(poolMaxFromEnv({})).toBe(10);
+    expect(poolMaxFromEnv({ DATABASE_POOL_MAX: '2' })).toBe(2);
+    expect(poolMaxFromEnv({ DATABASE_POOL_MAX: '0' })).toBe(10);
+    expect(poolMaxFromEnv({ DATABASE_POOL_MAX: 'abc' })).toBe(10);
   });
 });
