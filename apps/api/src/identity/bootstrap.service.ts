@@ -58,6 +58,11 @@ export class BootstrapService {
         actor.deviceId,
       );
       await this.roles.seedTemplatesWith(client, actor);
+      // Première caisse (ADR-0011) : le titulaire peut en ajouter depuis le back-office.
+      await client.query(
+        `INSERT INTO cash_drawers (tenant_id, name, created_by) VALUES ($1, 'Caisse 1', $2)`,
+        [tenant.id, actor.userId],
+      );
       return {
         tenantId: tenant.id,
         owner: { id: owner.id, login: owner.login, temporaryPassword },

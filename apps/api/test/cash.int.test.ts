@@ -1,0 +1,381 @@
+/**
+ * Tests d'intégration de la caisse H24 (S7) : API HTTP complète contre PostgreSQL.
+ * Ignorés si DATABASE_URL n'est pas défini ; toujours exécutés en CI.
+ */
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { dakarToday } from '@pharvo/domain';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AppModule } from '../src/app.module';
+import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
+import { currentTotp } from '../src/identity/secrets';
+
+const hasDb = Boolean(process.env.DATABASE_URL);
+
+type Body = Record<string, unknown> & { code?: string; message?: string };
+interface Res {
+  status: number;
+  body: Body & Body[];
+}
+
+interface Session {
+  id: string;
+  drawerName: string;
+  userName: string;
+  status: 'open' | 'closed';
+  openingFloatXof: number;
+  closingCountedXof: number | null;
+  closingExpectedXof: number | null;
+  closingGapXof: number | null;
+  totals: {
+    saleCount: number;
+    salesTotalXof: number;
+    byMethod: Record<string, number>;
+    expectedCashXof: number;
+  };
+}
+
+interface Drawer {
+  id: string;
+  name: string;
+  status: string;
+  openSession: { userName: string } | null;
+}
+
+describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
+  let app: NestFastifyApplication;
+  let a: BootstrapResult;
+  let owner: string;
+  let cashier: string;
+  let pharmacist: string;
+  let product: { id: string };
+  let caisse1: string;
+  let caisse2: string;
+
+  const realNow = Date.now.bind(Date);
+  let offset = 0;
+
+  async function call(
+    method: 'GET' | 'POST' | 'PUT',
+    url: string,
+    body?: unknown,
+    token?: string,
+  ): Promise<Res> {
+    const res = await app.inject({
+      method,
+      url: `/api${url}`,
+      payload: body === undefined ? undefined : (body as Record<string, unknown>),
+      headers: token ? { authorization: `Bearer ${token}` } : {},
+    });
+    return {
+      status: res.statusCode,
+      body: res.body ? (res.json() as Res['body']) : ({} as Res['body']),
+    };
+  }
+
+  const loginOn = async (device: { id: string; secret: string }, login: string) =>
+    (
+      await call('POST', '/auth/login', {
+        deviceId: device.id,
+        deviceSecret: device.secret,
+        login,
+        password: 'Equipe2026x',
+      })
+    ).body.token as string;
+
+  async function employee(login: string, fullName: string, templateKey: string, pin: string) {
+    const created = await call(
+      'POST',
+      '/users',
+      { fullName, login, password: 'Equipe2026x', pin },
+      owner,
+    );
+    expect(created.status).toBe(201);
+    const roles = (await call('GET', '/roles', undefined, owner)).body as unknown as {
+      id: string;
+      templateKey: string | null;
+    }[];
+    const role = roles.find((r) => r.templateKey === templateKey)!;
+    expect(
+      (await call('POST', `/roles/${role.id}/assign`, { userId: created.body.id }, owner)).status,
+    ).toBe(201);
+    return loginOn(a.device, login);
+  }
+
+  const sell = (token: string, payments: Record<string, unknown>[], cashTenderedXof?: number) =>
+    call(
+      'POST',
+      '/sales',
+      {
+        clientSaleId: randomUUID(),
+        lines: [{ productId: product.id, quantity: 1, unitPriceXof: 1500 }],
+        payments,
+        ...(cashTenderedXof === undefined ? {} : { cashTenderedXof }),
+      },
+      token,
+    );
+
+  const current = async (token: string) =>
+    (await call('GET', '/cash/sessions/current', undefined, token)).body as unknown as Session;
+
+  beforeAll(async () => {
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
+    app.setGlobalPrefix('api');
+    await app.init();
+    await app.getHttpAdapter().getInstance().ready();
+    a = await app.get(BootstrapService).bootstrap({
+      pharmacyName: 'Pharmacie de la Corniche (test S7)',
+      ownerFullName: 'Ndeye Sarr',
+      ownerLogin: 'ndeye.sarr',
+    });
+    const login = await call('POST', '/auth/login', {
+      deviceId: a.device.id,
+      deviceSecret: a.device.secret,
+      login: a.owner.login,
+      password: a.owner.temporaryPassword,
+    });
+    owner = login.body.token as string;
+    const secret = (await call('POST', '/auth/mfa/setup', undefined, owner)).body.secret as string;
+    offset += 30_000;
+    await call('POST', '/auth/mfa/activate', { code: currentTotp(secret, Date.now()) }, owner);
+    cashier = await employee('ibou.diallo', 'Ibou Diallo', 'cashier', '4826');
+    pharmacist = await employee('mame.faye', 'Mame Faye', 'pharmacist', '7391');
+
+    const p = await call(
+      'POST',
+      '/catalog/products',
+      {
+        name: 'Vitamine C 500 mg',
+        salePriceXof: 1500,
+        regulatory: { prescriptionRequired: false },
+      },
+      owner,
+    );
+    product = p.body as unknown as { id: string };
+    const expires = new Date(`${dakarToday()}T00:00:00Z`);
+    expires.setUTCDate(expires.getUTCDate() + 300);
+    expect(
+      (
+        await call(
+          'POST',
+          '/stock/lots',
+          {
+            productId: product.id,
+            lotNumber: 'VITC-1',
+            expiresOn: expires.toISOString().slice(0, 10),
+            openingQuantity: 50,
+          },
+          owner,
+        )
+      ).status,
+    ).toBe(201);
+  });
+
+  afterAll(async () => {
+    vi.restoreAllMocks();
+    await app?.close();
+  });
+
+  it("chaque officine démarre avec « Caisse 1 » ; le titulaire en ajoute d'autres", async () => {
+    const drawers = (await call('GET', '/cash/drawers', undefined, owner))
+      .body as unknown as Drawer[];
+    expect(drawers.map((d) => d.name)).toEqual(['Caisse 1']);
+    caisse1 = drawers[0]!.id;
+    const created = await call('POST', '/cash/drawers', { name: 'Caisse 2' }, owner);
+    expect(created.status).toBe(201);
+    caisse2 = created.body.id as string;
+    expect((await call('POST', '/cash/drawers', { name: 'caisse 2' }, owner)).status).toBe(409);
+    expect((await call('POST', '/cash/drawers', { name: 'Caisse 3' }, cashier)).status).toBe(403);
+  });
+
+  it('délai de verrouillage : 10 min par défaut, réglable par le titulaire seul', async () => {
+    expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
+      lockMinutes: 10,
+    });
+    expect((await call('PUT', '/cash/settings', { lockMinutes: 7 }, cashier)).status).toBe(403);
+    expect((await call('PUT', '/cash/settings', { lockMinutes: 0 }, owner)).status).toBe(400);
+    expect((await call('PUT', '/cash/settings', { lockMinutes: 7 }, owner)).status).toBe(200);
+    expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
+      lockMinutes: 7,
+    });
+  });
+
+  it('pas de vente sans session de caisse ouverte', async () => {
+    const r = await sell(cashier, [{ method: 'cash', amountXof: 1500 }]);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('cash_session_required');
+  });
+
+  it('ouvre une session : fonds initial, détail par coupure vérifié, renvoi sans doublon', async () => {
+    const wrong = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse1, floatXof: 20_000, count: { b10000: 1 } },
+      cashier,
+    );
+    expect(wrong.status).toBe(400);
+
+    const body = {
+      clientSessionId: randomUUID(),
+      drawerId: caisse1,
+      floatXof: 20_000,
+      count: { b10000: 1, b5000: 1, b2000: 2, p500: 2 },
+    };
+    const opened = await call('POST', '/cash/sessions', body, cashier);
+    expect(opened.status).toBe(201);
+    expect(opened.body).toMatchObject({
+      drawerName: 'Caisse 1',
+      userName: 'Ibou Diallo',
+      status: 'open',
+      openingFloatXof: 20_000,
+    });
+    const again = await call('POST', '/cash/sessions', body, cashier);
+    expect(again.status).toBe(201);
+    expect(again.body.id).toBe(opened.body.id);
+
+    const second = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse2, floatXof: 0 },
+      cashier,
+    );
+    expect(second.status).toBe(409);
+    expect(second.body.message).toContain('déjà une session ouverte');
+
+    const taken = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse1, floatXof: 0 },
+      pharmacist,
+    );
+    expect(taken.status).toBe(409);
+    expect(taken.body.message).toBe('« Caisse 1 » est déjà ouverte par Ibou Diallo');
+
+    const drawers = (await call('GET', '/cash/drawers', undefined, owner))
+      .body as unknown as Drawer[];
+    expect(drawers.find((d) => d.id === caisse1)!.openSession?.userName).toBe('Ibou Diallo');
+  });
+
+  it('une caisse bloquée ne s’ouvre pas ; une caisse occupée ne se bloque pas', async () => {
+    const busy = await call(
+      'POST',
+      `/cash/drawers/${caisse1}/status`,
+      { status: 'maintenance', reason: 'Tiroir cassé' },
+      owner,
+    );
+    expect(busy.status).toBe(409);
+    expect(
+      (
+        await call(
+          'POST',
+          `/cash/drawers/${caisse2}/status`,
+          { status: 'blocked', reason: 'Contrôle' },
+          owner,
+        )
+      ).status,
+    ).toBe(201);
+    const blocked = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse2, floatXof: 0 },
+      pharmacist,
+    );
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.message).toBe('« Caisse 2 » est bloquée');
+    expect(
+      (
+        await call(
+          'POST',
+          `/cash/drawers/${caisse2}/status`,
+          { status: 'available', reason: 'Contrôle terminé' },
+          owner,
+        )
+      ).status,
+    ).toBe(201);
+  });
+
+  it('le fonds théorique suit les ventes en temps réel', async () => {
+    // 1 500 F : 1 000 en espèces (2 000 remis, 1 000 rendus) et 500 par Wave.
+    const r = await sell(
+      cashier,
+      [
+        { method: 'cash', amountXof: 1000 },
+        { method: 'wave', amountXof: 500, reference: 'WV-1' },
+      ],
+      2000,
+    );
+    expect(r.status).toBe(201);
+    expect((await sell(cashier, [{ method: 'card', amountXof: 1500 }])).status).toBe(201);
+
+    const s = await current(cashier);
+    expect(s.totals).toEqual({
+      saleCount: 2,
+      salesTotalXof: 3000,
+      byMethod: { cash: 1000, wave: 500, orange_money: 0, card: 1500 },
+      expectedCashXof: 21_000,
+    });
+  });
+
+  it('une session appartient à un seul poste', async () => {
+    const dev = await call('POST', '/devices', { name: 'Comptoir 2', kind: 'pos' }, owner);
+    const other = { id: (dev.body.device as { id: string }).id, secret: dev.body.secret as string };
+    const elsewhere = await loginOn(other, 'ibou.diallo');
+    const r = await sell(elsewhere, [{ method: 'cash', amountXof: 1500 }]);
+    expect(r.status).toBe(409);
+    expect(r.body.message).toContain('autre poste');
+    const close = await call('POST', '/cash/sessions/current/close', { countedXof: 0 }, elsewhere);
+    expect(close.status).toBe(409);
+  });
+
+  it('consultation : le pharmacien voit toutes les sessions, le caissier aucune liste', async () => {
+    expect((await call('GET', '/cash/sessions', undefined, cashier)).status).toBe(403);
+    const opened = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse2, floatXof: 5_000 },
+      pharmacist,
+    );
+    expect(opened.status).toBe(201);
+    const list = (await call('GET', '/cash/sessions?status=open', undefined, pharmacist))
+      .body as unknown as Session[];
+    expect(list.map((s) => s.userName).sort()).toEqual(['Ibou Diallo', 'Mame Faye']);
+  });
+
+  it("la fermeture enregistre l'écart ; ensuite plus de vente sans nouvelle session", async () => {
+    const closed = await call(
+      'POST',
+      '/cash/sessions/current/close',
+      { countedXof: 20_500, count: { b10000: 2, p500: 1 }, note: 'Pièce manquante' },
+      cashier,
+    );
+    expect(closed.status).toBe(201);
+    expect(closed.body).toMatchObject({
+      status: 'closed',
+      closingCountedXof: 20_500,
+      closingExpectedXof: 21_000,
+      closingGapXof: -500,
+    });
+    expect((await sell(cashier, [{ method: 'cash', amountXof: 1500 }])).body.code).toBe(
+      'cash_session_required',
+    );
+    expect(
+      (await call('POST', '/cash/sessions/current/close', { countedXof: 0 }, cashier)).status,
+    ).toBe(404);
+
+    // Les ventes restent rattachées à la session fermée ; la caisse est de nouveau libre.
+    const s = (await call('GET', `/cash/sessions/${closed.body.id as string}`, undefined, owner))
+      .body as unknown as Session;
+    expect(s.totals.saleCount).toBe(2);
+    const reopened = await call(
+      'POST',
+      '/cash/sessions',
+      { clientSessionId: randomUUID(), drawerId: caisse1, floatXof: 20_500 },
+      cashier,
+    );
+    expect(reopened.status).toBe(201);
+  });
+});

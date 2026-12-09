@@ -9,6 +9,7 @@ import { JournalModule } from './journal/journal.module';
 import { ReceptionModule } from './reception/reception.module';
 import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
+import { CashModule } from './cash/cash.module';
 import { TenantsModule } from './tenants/tenants.module';
 
 @Module({
@@ -20,6 +21,7 @@ import { TenantsModule } from './tenants/tenants.module';
     CatalogModule,
     ReceptionModule,
     SalesModule,
+    CashModule,
     PlatformModule,
   ],
   controllers: [HealthController],
