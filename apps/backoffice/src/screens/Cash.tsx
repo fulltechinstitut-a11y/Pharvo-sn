@@ -42,6 +42,7 @@ interface CashSession {
     saleCount: number;
     salesTotalXof: number;
     byMethod: Record<PaymentMethod, number>;
+    repayments?: { count: number; totalXof: number };
     expectedCashXof: number;
   };
 }
@@ -133,13 +134,21 @@ export function CashScreen() {
                   {PAYMENT_METHODS.map((m) => (
                     <div key={m} className="contents">
                       <dt className="text-slate-500">{PAYMENT_METHOD_LABELS[m]}</dt>
-                      <dd className="text-right">{formatXof(s.totals.byMethod[m])}</dd>
+                      <dd className="text-right">{formatXof(s.totals.byMethod[m] ?? 0)}</dd>
                     </div>
                   ))}
                   <dt className="text-slate-500">
                     {s.totals.saleCount} vente{s.totals.saleCount > 1 ? 's' : ''}
                   </dt>
                   <dd className="text-right font-medium">{formatXof(s.totals.salesTotalXof)}</dd>
+                  {s.totals.repayments && s.totals.repayments.count > 0 && (
+                    <>
+                      <dt className="text-slate-500">Remboursements de crédit</dt>
+                      <dd className="text-right font-medium">
+                        {formatXof(s.totals.repayments.totalXof)}
+                      </dd>
+                    </>
+                  )}
                 </dl>
               </Card>
             ))}

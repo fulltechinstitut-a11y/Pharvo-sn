@@ -25,6 +25,8 @@ export interface CashSession {
     saleCount: number;
     salesTotalXof: number;
     byMethod: Record<PaymentMethod, number>;
+    /** Remboursements de crédit client encaissés dans la session. */
+    repayments?: { count: number; totalXof: number; byMethod: Record<string, number> };
     expectedCashXof: number;
   };
 }
@@ -234,6 +236,14 @@ export function CashSummary({ session, onClose }: { session: CashSession; onClos
           {t.saleCount} vente{t.saleCount > 1 ? 's' : ''}
         </dt>
         <dd className="text-right font-medium">{fmtXof(t.salesTotalXof)}</dd>
+        {t.repayments && t.repayments.count > 0 && (
+          <>
+            <dt className="text-slate-500">
+              {t.repayments.count} remboursement{t.repayments.count > 1 ? 's' : ''} de crédit
+            </dt>
+            <dd className="text-right font-medium">{fmtXof(t.repayments.totalXof)}</dd>
+          </>
+        )}
       </dl>
       <Button variant="secondary" className="w-full" onClick={onClose}>
         Fermer ma caisse

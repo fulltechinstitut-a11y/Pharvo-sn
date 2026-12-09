@@ -9,7 +9,8 @@ export type ScreenId =
   | 'catalog'
   | 'stock'
   | 'receptions'
-  | 'cash';
+  | 'cash'
+  | 'customers';
 
 export interface NavItem {
   label: string;
@@ -55,6 +56,15 @@ export const MODULES: NavItem[] = [
     screen: 'cash',
     requires: [
       { module: 'cash_session', action: 'view' },
+      { module: 'settings', action: 'configure' },
+    ],
+  },
+  {
+    label: 'Clients et crédit',
+    sprint: 'S6b',
+    screen: 'customers',
+    requires: [
+      { module: 'customers', action: 'view' },
       { module: 'settings', action: 'configure' },
     ],
   },
