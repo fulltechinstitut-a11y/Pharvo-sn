@@ -208,7 +208,16 @@ export function OpenCashSession({ onOpened }: { onOpened: (s: CashSession) => vo
 }
 
 /** Ma caisse : fonds théorique et encaissements en temps réel (C-01, PRD §9). */
-export function CashSummary({ session, onClose }: { session: CashSession; onClose: () => void }) {
+export function CashSummary({
+  session,
+  onClose,
+  onHandover,
+}: {
+  session: CashSession;
+  onClose: () => void;
+  /** Passation à un collègue sans fermer la caisse (S8) ; absent sans le droit. */
+  onHandover?: () => void;
+}) {
   const t = session.totals;
   return (
     <div className="space-y-3">
@@ -245,6 +254,11 @@ export function CashSummary({ session, onClose }: { session: CashSession; onClos
           </>
         )}
       </dl>
+      {onHandover && (
+        <Button className="w-full" onClick={onHandover}>
+          Passer la caisse
+        </Button>
+      )}
       <Button variant="secondary" className="w-full" onClick={onClose}>
         Fermer ma caisse
       </Button>
@@ -254,7 +268,7 @@ export function CashSummary({ session, onClose }: { session: CashSession; onClos
 
 /**
  * Fermeture : la personne compte le tiroir sans voir le montant attendu (comptage à l'aveugle),
- * puis l'écart s'affiche. La passation à deux personnes arrive au sprint S8.
+ * puis l'écart s'affiche. Pour passer la caisse à un collègue sans la fermer : HandoverDialog.
  */
 export function CloseCashSession({
   session,
@@ -362,6 +376,276 @@ export function ClosedSummary({ session, onDone }: { session: CashSession; onDon
         )}
         <Button className="w-full" onClick={onDone}>
           Terminer
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+export interface Handover {
+  id: string;
+  drawerName: string;
+  fromUserName: string;
+  toUserName: string;
+  expectedXof: number;
+  outgoingCountedXof: number;
+  incomingCountedXof: number;
+  incomingNote: string | null;
+  outgoingGapXof: number;
+  countDifferenceXof: number;
+  status: 'accepted' | 'reserved';
+}
+
+const signed = (n: number) => (n === 0 ? 'Aucun' : `${n > 0 ? '+' : '−'} ${fmtXof(Math.abs(n))}`);
+
+/**
+ * Passation (S8, ADR-0013), sur ce poste, en deux temps :
+ * 1. le sortant compte le tiroir sans voir le montant attendu ;
+ * 2. l'entrant s'identifie et recompte sans voir le chiffre du sortant. Si les deux comptes
+ *    diffèrent, il recompte ou accepte « avec réserve » en l'expliquant.
+ * La caisse n'est pas fermée : l'entrant continue dans sa propre session.
+ */
+export function HandoverDialog({
+  session,
+  onCancel,
+  onDone,
+}: {
+  session: CashSession;
+  onCancel: () => void;
+  onDone: (h: Handover) => void;
+}) {
+  // Mêmes identifiants à chaque nouvel essai : une passation n'est jamais enregistrée deux fois.
+  const [ids] = useState(() => ({
+    clientHandoverId: crypto.randomUUID(),
+    clientSessionId: crypto.randomUUID(),
+  }));
+  const [step, setStep] = useState<'outgoing' | 'incoming'>('outgoing');
+  const [outTotal, setOutTotal] = useState('');
+  const [outCount, setOutCount] = useState<CashCount | null>(null);
+  const [outNote, setOutNote] = useState('');
+  const [login, setLogin] = useState('');
+  const [secret, setSecret] = useState('');
+  const [inTotal, setInTotal] = useState('');
+  const [inCount, setInCount] = useState<CashCount | null>(null);
+  const [reserve, setReserve] = useState('');
+  const [withReserve, setWithReserve] = useState(false);
+  // Différence constatée après le recomptage de l'entrant (null : pas encore comparé).
+  const [mismatch, setMismatch] = useState<number | null>(null);
+  const { busy, error, setError, run } = useAction();
+  const outXof = outCount ? countTotal(outCount) : toInt(outTotal);
+  const inXof = inCount ? countTotal(inCount) : toInt(inTotal);
+
+  const nextStep = (e: FormEvent) => {
+    e.preventDefault();
+    if (outXof === null) return setError('Saisissez le montant compté');
+    setError(null);
+    setStep('incoming');
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!login.trim() || !secret) return setError("Identifiant et PIN de l'entrant obligatoires");
+    if (inXof === null) return setError('Saisissez le montant recompté');
+    const diff = inXof - outXof!;
+    if (diff !== 0 && reserve.trim().length < 3) {
+      setMismatch(diff);
+      setWithReserve(true);
+      return setError(null);
+    }
+    void run(async () => {
+      const r = await post<{ handover: Handover }>('/cash/sessions/current/handover', {
+        ...ids,
+        outgoing: { countedXof: outXof, count: outCount, note: outNote.trim() || null },
+        incomingUser: { login: login.trim(), secret },
+        incoming: {
+          countedXof: inXof,
+          count: inCount,
+          note: withReserve && reserve.trim() ? reserve.trim() : null,
+        },
+      });
+      onDone(r.handover);
+    });
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="handover-title"
+      className="fixed inset-0 z-20 grid place-items-center overflow-y-auto bg-slate-900/50 p-3"
+    >
+      {step === 'outgoing' ? (
+        <form
+          onSubmit={nextStep}
+          className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-5 shadow-xl sm:p-6"
+        >
+          <h2 id="handover-title" className="text-lg font-semibold">
+            Passer {session.drawerName}
+          </h2>
+          <p className="text-sm font-medium text-pharvo-700">Étape 1 sur 2 : vous comptez</p>
+          <p className="text-sm text-slate-600">
+            Comptez toutes les espèces du tiroir. L’écart éventuel avec le montant attendu sera
+            enregistré à votre nom. La caisse ne sera pas fermée.
+          </p>
+          <CashAmount
+            label="Espèces comptées par vous (F CFA)"
+            total={outTotal}
+            count={outCount}
+            onChange={(t, c) => {
+              setOutTotal(t);
+              setOutCount(c);
+            }}
+          />
+          <label className="block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">
+              Consignes ou commentaire (facultatif)
+            </span>
+            <input
+              className={inputClass}
+              value={outNote}
+              maxLength={300}
+              onChange={(e) => setOutNote(e.target.value)}
+            />
+          </label>
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={onCancel}>
+              Annuler
+            </Button>
+            <Button type="submit">Suivant : l’entrant</Button>
+          </div>
+        </form>
+      ) : (
+        <form
+          onSubmit={submit}
+          className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-5 shadow-xl sm:p-6"
+        >
+          <h2 id="handover-title" className="text-lg font-semibold">
+            Reprendre {session.drawerName}
+          </h2>
+          <p className="text-sm font-medium text-pharvo-700">
+            Étape 2 sur 2 : la personne qui prend la caisse
+          </p>
+          <p className="text-sm text-slate-600">
+            Identifiez-vous, puis recomptez vous-même le tiroir. Vous devenez responsable du montant
+            que vous comptez.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-slate-700">
+                Votre identifiant
+              </span>
+              <input
+                className={inputClass}
+                autoComplete="off"
+                value={login}
+                onChange={(e) => setLogin(e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-slate-700">Votre PIN</span>
+              <input
+                type="password"
+                inputMode="numeric"
+                className={inputClass}
+                autoComplete="off"
+                value={secret}
+                onChange={(e) => setSecret(e.target.value)}
+              />
+            </label>
+          </div>
+          <CashAmount
+            label="Espèces recomptées par vous (F CFA)"
+            total={inTotal}
+            count={inCount}
+            onChange={(t, c) => {
+              setInTotal(t);
+              setInCount(c);
+              setMismatch(null);
+            }}
+          />
+          {mismatch !== null && (
+            <p
+              role="alert"
+              className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"
+            >
+              Les deux comptes ne correspondent pas ({signed(mismatch)}). Recomptez ensemble et
+              corrigez votre montant, ou acceptez avec réserve en expliquant.
+            </p>
+          )}
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={withReserve}
+              onChange={(e) => setWithReserve(e.target.checked)}
+            />
+            J’accepte avec réserve
+          </label>
+          {withReserve && (
+            <label className="block">
+              <span className="mb-1 block text-sm font-medium text-slate-700">
+                Motif de la réserve
+              </span>
+              <input
+                className={inputClass}
+                value={reserve}
+                maxLength={300}
+                onChange={(e) => setReserve(e.target.value)}
+              />
+            </label>
+          )}
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="secondary" onClick={() => setStep('outgoing')} disabled={busy}>
+              Retour
+            </Button>
+            <Button type="submit" disabled={busy || (withReserve && reserve.trim().length < 3)}>
+              {busy ? 'Enregistrement…' : 'Valider la passation'}
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Après la passation : résultat pour les deux personnes, puis verrouillage du poste. */
+export function HandoverSummary({ handover, onDone }: { handover: Handover; onDone: () => void }) {
+  const gap = handover.outgoingGapXof;
+  return (
+    <section className="w-full rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+      <div className="mx-auto max-w-md space-y-4 text-center">
+        <h2 className="text-xl font-semibold">
+          {handover.drawerName} passée à {handover.toUserName}
+        </h2>
+        <p
+          className={`rounded-lg p-2 text-sm ${
+            handover.status === 'accepted'
+              ? 'bg-emerald-50 text-emerald-800'
+              : 'bg-amber-50 text-amber-900'
+          }`}
+        >
+          {handover.status === 'accepted'
+            ? 'Passation acceptée : les deux comptes correspondent.'
+            : `Acceptée avec réserve : « ${handover.incomingNote ?? ''} »`}
+        </p>
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 text-left">
+          <dt className="text-slate-500">Espèces attendues</dt>
+          <dd className="text-right">{fmtXof(handover.expectedXof)}</dd>
+          <dt className="text-slate-500">Compté par {handover.fromUserName}</dt>
+          <dd className="text-right">{fmtXof(handover.outgoingCountedXof)}</dd>
+          <dt className="font-medium">Écart de {handover.fromUserName}</dt>
+          <dd className={`text-right font-bold ${gap === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
+            {signed(gap)}
+          </dd>
+          <dt className="text-slate-500">Compté par {handover.toUserName}</dt>
+          <dd className="text-right">{fmtXof(handover.incomingCountedXof)}</dd>
+        </dl>
+        <p className="text-sm text-slate-600">
+          {handover.toUserName} se connecte maintenant avec son PIN pour continuer à vendre.
+        </p>
+        <Button className="w-full" onClick={onDone}>
+          Terminer et verrouiller le poste
         </Button>
       </div>
     </section>

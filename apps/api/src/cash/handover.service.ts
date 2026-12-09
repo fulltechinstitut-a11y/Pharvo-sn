@@ -1,0 +1,470 @@
+import { Injectable } from '@nestjs/common';
+import {
+  dakarDayBounds,
+  evaluatePermission,
+  handoverOutcome,
+  type CashCount,
+  type HandoverInput,
+  type HandoverStatus,
+  type PaymentMethod,
+  type SettlementMethod,
+} from '@pharvo/domain';
+import type { PoolClient } from 'pg';
+import { now, PermissionsService } from '../access/permissions.service';
+import { ConflictError, ForbiddenError, NotFoundError } from '../common/errors';
+import { DatabaseService } from '../database/database.service';
+import { AccessLogService } from '../identity/access-log.service';
+import { AuthService } from '../identity/auth.service';
+import type { AuthContext } from '../identity/auth.types';
+import { governanceOp } from '../identity/governance';
+import { JournalService } from '../journal/journal.service';
+import { CashService, type CashSessionView } from './cash.service';
+
+export interface HandoverView {
+  id: string;
+  drawerName: string;
+  deviceName: string;
+  createdAt: string;
+  fromSessionId: string;
+  toSessionId: string;
+  fromUserId: string;
+  fromUserName: string;
+  toUserId: string;
+  toUserName: string;
+  expectedXof: number;
+  outgoingCountedXof: number;
+  outgoingCount: CashCount | null;
+  outgoingNote: string | null;
+  incomingCountedXof: number;
+  incomingCount: CashCount | null;
+  incomingNote: string | null;
+  /** Écart du sortant (compté par lui − attendu). */
+  outgoingGapXof: number;
+  /** Différence entre les deux comptes (entrant − sortant). */
+  countDifferenceXof: number;
+  status: HandoverStatus;
+}
+
+export interface DayReport {
+  day: string;
+  generatedAt: string;
+  sales: { count: number; totalXof: number; byMethod: Record<PaymentMethod, number> };
+  repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
+  /** Sessions ouvertes pendant la journée (même partiellement). */
+  sessions: (CashSessionView & { endedBy: 'close' | 'handover' | null })[];
+  handovers: HandoverView[];
+  /** Écarts des sessions terminées dans la journée. */
+  gaps: { count: number; totalXof: number; shortXof: number; overXof: number };
+  openNow: { count: number; expectedCashXof: number };
+}
+
+const HANDOVER_SELECT = `
+  SELECT h.*, d.name AS drawer_name, dv.name AS device_name,
+         fu.full_name AS from_user_name, tu.full_name AS to_user_name
+  FROM cash_handovers h
+  JOIN cash_drawers d ON d.id = h.drawer_id
+  JOIN devices dv ON dv.id = h.device_id
+  JOIN users fu ON fu.id = h.from_user_id
+  JOIN users tu ON tu.id = h.to_user_id`;
+
+interface HandoverRow {
+  id: string;
+  drawer_name: string;
+  device_name: string;
+  created_at: Date;
+  from_session_id: string;
+  to_session_id: string;
+  from_user_id: string;
+  from_user_name: string;
+  to_user_id: string;
+  to_user_name: string;
+  expected_xof: string;
+  outgoing_counted_xof: string;
+  outgoing_count: CashCount | null;
+  outgoing_note: string | null;
+  incoming_counted_xof: string;
+  incoming_count: CashCount | null;
+  incoming_note: string | null;
+  status: HandoverStatus;
+}
+
+function toView(r: HandoverRow): HandoverView {
+  const expected = Number(r.expected_xof);
+  const out = Number(r.outgoing_counted_xof);
+  const inc = Number(r.incoming_counted_xof);
+  const o = handoverOutcome(expected, out, inc, r.incoming_note);
+  return {
+    id: r.id,
+    drawerName: r.drawer_name,
+    deviceName: r.device_name,
+    createdAt: r.created_at.toISOString(),
+    fromSessionId: r.from_session_id,
+    toSessionId: r.to_session_id,
+    fromUserId: r.from_user_id,
+    fromUserName: r.from_user_name,
+    toUserId: r.to_user_id,
+    toUserName: r.to_user_name,
+    expectedXof: expected,
+    outgoingCountedXof: out,
+    outgoingCount: r.outgoing_count,
+    outgoingNote: r.outgoing_note,
+    incomingCountedXof: inc,
+    incomingCount: r.incoming_count,
+    incomingNote: r.incoming_note,
+    outgoingGapXof: o.outgoingGapXof,
+    countDifferenceXof: o.countDifferenceXof,
+    status: r.status,
+  };
+}
+
+const lockCash = (client: PoolClient, tenantId: string) =>
+  client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`cash:${tenantId}`]);
+
+/**
+ * Passation de caisse et rapport de journée (S8, ADR-0013).
+ * La passation ferme la session du sortant et ouvre celle de l'entrant dans une seule
+ * transaction : la caisse n'est jamais fermée, aucune vente ne passe entre les deux.
+ */
+@Injectable()
+export class HandoverService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly journal: JournalService,
+    private readonly cash: CashService,
+    private readonly perms: PermissionsService,
+    private readonly auth: AuthService,
+    private readonly accessLog: AccessLogService,
+  ) {}
+
+  async handover(
+    auth: AuthContext,
+    input: HandoverInput,
+  ): Promise<{ handover: HandoverView; closed: CashSessionView; opened: CashSessionView }> {
+    const outcome = await this.db.withTenant(
+      auth.tenantId,
+      async (client): Promise<{ ok: true; id: string } | { ok: false; error: Error }> => {
+        await lockCash(client, auth.tenantId);
+        const already = await client.query<{ from_user_id: string }>(
+          `SELECT from_user_id FROM cash_handovers WHERE id = $1`,
+          [input.clientHandoverId],
+        );
+        if (already.rowCount) {
+          if (already.rows[0]!.from_user_id !== auth.userId) {
+            throw new ConflictError('Identifiant de passation déjà utilisé');
+          }
+          return { ok: true, id: input.clientHandoverId };
+        }
+
+        // Session du sortant, sur ce poste ; verrou : les ventes en cours se terminent d'abord.
+        const { rows } = await client.query<{ id: string; device_id: string; drawer_id: string }>(
+          `SELECT id, device_id, drawer_id FROM cash_sessions
+           WHERE user_id = $1 AND status = 'open' FOR UPDATE`,
+          [auth.userId],
+        );
+        const session = rows[0];
+        if (!session) throw new NotFoundError("Vous n'avez pas de session de caisse ouverte");
+        if (session.device_id !== auth.deviceId) {
+          throw new ConflictError(
+            'Votre session de caisse a été ouverte sur un autre poste : passez-la depuis ce poste',
+          );
+        }
+
+        // L'entrant s'identifie sur le poste (identifiant + PIN ou mot de passe).
+        const refuse = async (reason: string, message: string) => {
+          await this.accessLog.recordWith(client, auth.tenantId, {
+            event: 'cash.handover_refused',
+            userId: auth.userId,
+            deviceId: auth.deviceId,
+            sessionId: auth.sessionId,
+            detail: { incomingLogin: input.incomingUser.login, reason },
+          });
+          return { ok: false as const, error: new ForbiddenError(message) };
+        };
+        const check = await this.auth.verifyCosignerWith(
+          client,
+          input.incomingUser.login,
+          input.incomingUser.secret,
+        );
+        if (!check.ok) {
+          return refuse(
+            check.reason,
+            check.reason === 'locked'
+              ? "Compte de l'entrant verrouillé temporairement"
+              : "Identifiant ou code de l'entrant incorrect",
+          );
+        }
+        if (check.userId === auth.userId) {
+          return refuse('self', 'L’entrant doit être une autre personne');
+        }
+        const at = now();
+        if (!check.isOwner) {
+          const eff = await this.perms.effectiveWith(
+            client,
+            { userId: check.userId, isOwner: false },
+            at,
+          );
+          const ctx = {
+            now: at,
+            deviceId: auth.deviceId,
+            activeGroupIds: eff.activeGroups.map((g) => g.id),
+            amountXof: null,
+          };
+          const may =
+            evaluatePermission(eff.permissions, 'cash_session', 'create', ctx).allowed &&
+            evaluatePermission(eff.permissions, 'handover', 'create', ctx).allowed;
+          if (!may) {
+            return refuse(
+              'no_permission',
+              "L'entrant n'a pas le droit de reprendre une caisse (Session de caisse et Passation — créer)",
+            );
+          }
+        }
+        const busy = await client.query<{ name: string }>(
+          `SELECT d.name FROM cash_sessions s JOIN cash_drawers d ON d.id = s.drawer_id
+           WHERE s.user_id = $1 AND s.status = 'open'`,
+          [check.userId],
+        );
+        if (busy.rowCount) {
+          throw new ConflictError(
+            `L'entrant a déjà une session ouverte sur « ${busy.rows[0]!.name} » : il doit d'abord la fermer`,
+          );
+        }
+        const reused = await client.query(`SELECT 1 FROM operations WHERE id = $1`, [
+          input.clientSessionId,
+        ]);
+        if (reused.rowCount) throw new ConflictError('Identifiant de session déjà utilisé');
+
+        const [view] = await this.cash.load(client, [session.id]);
+        const expected = view!.totals.expectedCashXof;
+        const result = handoverOutcome(
+          expected,
+          input.outgoing.countedXof,
+          input.incoming.countedXof,
+          input.incoming.note,
+        );
+
+        // 1. Passation (opération du sortant) : clôt sa session.
+        const handoverOp = {
+          ...governanceOp(auth, 'cash.handover', {
+            drawerId: session.drawer_id,
+            toUserId: check.userId,
+            toSessionId: input.clientSessionId,
+            expectedXof: expected,
+            outgoing: input.outgoing,
+            incoming: input.incoming,
+            outgoingGapXof: result.outgoingGapXof,
+            countDifferenceXof: result.countDifferenceXof,
+            status: result.status,
+          }),
+          id: input.clientHandoverId,
+          cashSessionId: session.id,
+          amountXof: input.outgoing.countedXof,
+        };
+        await this.journal.appendWith(client, auth.tenantId, handoverOp);
+        await client.query(
+          `UPDATE cash_sessions SET status = 'closed', closed_at = $2, close_operation_id = $3,
+             closing_counted_xof = $4, closing_count = $5, closing_expected_xof = $6,
+             closing_note = $7
+           WHERE id = $1`,
+          [
+            session.id,
+            at,
+            handoverOp.id,
+            input.outgoing.countedXof,
+            input.outgoing.count ? JSON.stringify(input.outgoing.count) : null,
+            expected,
+            input.outgoing.note,
+          ],
+        );
+
+        // 2. Ouverture de la session de l'entrant (opération de l'entrant), même caisse, même poste.
+        const openOp = {
+          ...governanceOp({ ...auth, userId: check.userId }, 'cash.session.open', {
+            drawerId: session.drawer_id,
+            floatXof: input.incoming.countedXof,
+            count: input.incoming.count,
+            fromHandoverId: handoverOp.id,
+          }),
+          id: input.clientSessionId,
+          cashSessionId: input.clientSessionId,
+          amountXof: input.incoming.countedXof,
+        };
+        await this.journal.appendWith(client, auth.tenantId, openOp);
+        await client.query(
+          `INSERT INTO cash_sessions (id, tenant_id, drawer_id, user_id, device_id,
+             opening_float_xof, opening_count, opened_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            openOp.id,
+            auth.tenantId,
+            session.drawer_id,
+            check.userId,
+            auth.deviceId,
+            input.incoming.countedXof,
+            input.incoming.count ? JSON.stringify(input.incoming.count) : null,
+            at,
+          ],
+        );
+        await client.query(
+          `INSERT INTO cash_handovers (id, tenant_id, drawer_id, device_id, from_session_id,
+             to_session_id, from_user_id, to_user_id, expected_xof, outgoing_counted_xof,
+             outgoing_count, outgoing_note, incoming_counted_xof, incoming_count, incoming_note,
+             status, created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+          [
+            handoverOp.id,
+            auth.tenantId,
+            session.drawer_id,
+            auth.deviceId,
+            session.id,
+            openOp.id,
+            auth.userId,
+            check.userId,
+            expected,
+            input.outgoing.countedXof,
+            input.outgoing.count ? JSON.stringify(input.outgoing.count) : null,
+            input.outgoing.note,
+            input.incoming.countedXof,
+            input.incoming.count ? JSON.stringify(input.incoming.count) : null,
+            input.incoming.note?.trim() || null,
+            result.status,
+            at,
+          ],
+        );
+        return { ok: true, id: handoverOp.id };
+      },
+    );
+    if (!outcome.ok) throw outcome.error;
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      const handover = await this.loadOne(client, outcome.id);
+      const [closed, opened] = await this.cash.load(client, [
+        handover.fromSessionId,
+        handover.toSessionId,
+      ]);
+      return { handover, closed: closed!, opened: opened! };
+    });
+  }
+
+  async list(auth: AuthContext, opts: { onlyMine: boolean; limit: number }) {
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      const { rows } = await client.query<HandoverRow>(
+        `${HANDOVER_SELECT}
+         ${opts.onlyMine ? 'WHERE h.from_user_id = $2 OR h.to_user_id = $2' : ''}
+         ORDER BY h.created_at DESC LIMIT $1`,
+        opts.onlyMine ? [opts.limit, auth.userId] : [opts.limit],
+      );
+      return rows.map(toView);
+    });
+  }
+
+  private async loadOne(client: PoolClient, id: string): Promise<HandoverView> {
+    const { rows } = await client.query<HandoverRow>(`${HANDOVER_SELECT} WHERE h.id = $1`, [id]);
+    if (!rows[0]) throw new NotFoundError('Passation introuvable');
+    return toView(rows[0]);
+  }
+
+  /** Rapport d'une journée (heure de Dakar), sans fermer les caisses. */
+  async dayReport(auth: AuthContext, day: string): Promise<DayReport> {
+    const { from, to } = dakarDayBounds(day);
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      const byMethod = { cash: 0, wave: 0, orange_money: 0, card: 0, credit: 0 } as Record<
+        PaymentMethod,
+        number
+      >;
+      const { rows: s } = await client.query<{ n: string; total: string }>(
+        `SELECT count(*) AS n, coalesce(sum(total_xof), 0) AS total FROM sales
+         WHERE created_at >= $1 AND created_at < $2`,
+        [from, to],
+      );
+      const { rows: pays } = await client.query<{ method: PaymentMethod; amount: string }>(
+        `SELECT p.method, sum(p.amount_xof) AS amount
+         FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+         WHERE s.created_at >= $1 AND s.created_at < $2 GROUP BY p.method`,
+        [from, to],
+      );
+      for (const p of pays) byMethod[p.method] = Number(p.amount);
+
+      const repaidBy = { cash: 0, wave: 0, orange_money: 0, card: 0 } as Record<
+        SettlementMethod,
+        number
+      >;
+      const { rows: rep } = await client.query<{
+        method: SettlementMethod;
+        n: string;
+        amount: string;
+      }>(
+        `SELECT method, count(*) AS n, sum(amount_xof) AS amount FROM customer_credit_entries
+         WHERE kind = 'repayment' AND created_at >= $1 AND created_at < $2 GROUP BY method`,
+        [from, to],
+      );
+      let repCount = 0;
+      let repTotal = 0;
+      for (const r of rep) {
+        repaidBy[r.method] = Number(r.amount);
+        repCount += Number(r.n);
+        repTotal += Number(r.amount);
+      }
+
+      const { rows: ids } = await client.query<{ id: string }>(
+        `SELECT id FROM cash_sessions
+         WHERE opened_at < $2 AND (closed_at IS NULL OR closed_at >= $1)
+         ORDER BY opened_at`,
+        [from, to],
+      );
+      const sessions = await this.cash.load(
+        client,
+        ids.map((r) => r.id),
+      );
+      const { rows: hrows } = await client.query<HandoverRow>(
+        `${HANDOVER_SELECT} WHERE h.created_at >= $1 AND h.created_at < $2
+         ORDER BY h.created_at`,
+        [from, to],
+      );
+      const handovers = hrows.map(toView);
+      const byHandover = new Set(
+        (
+          await client.query<{ from_session_id: string }>(
+            `SELECT from_session_id FROM cash_handovers WHERE from_session_id = ANY($1::uuid[])`,
+            [sessions.map((x) => x.id)],
+          )
+        ).rows.map((r) => r.from_session_id),
+      );
+
+      const gaps = { count: 0, totalXof: 0, shortXof: 0, overXof: 0 };
+      for (const x of sessions) {
+        if (x.closedAt && x.closingGapXof !== null) {
+          const t = new Date(x.closedAt).getTime();
+          if (t >= from.getTime() && t < to.getTime() && x.closingGapXof !== 0) {
+            gaps.count++;
+            gaps.totalXof += x.closingGapXof;
+            if (x.closingGapXof < 0) gaps.shortXof += -x.closingGapXof;
+            else gaps.overXof += x.closingGapXof;
+          }
+        }
+      }
+      const open = await client.query<{ id: string }>(
+        `SELECT id FROM cash_sessions WHERE status = 'open'`,
+      );
+      const openViews = await this.cash.load(
+        client,
+        open.rows.map((r) => r.id),
+      );
+      return {
+        day,
+        generatedAt: now().toISOString(),
+        sales: { count: Number(s[0]!.n), totalXof: Number(s[0]!.total), byMethod },
+        repayments: { count: repCount, totalXof: repTotal, byMethod: repaidBy },
+        sessions: sessions.map((x) => ({
+          ...x,
+          endedBy: x.status === 'open' ? null : byHandover.has(x.id) ? 'handover' : 'close',
+        })),
+        handovers,
+        gaps,
+        openNow: {
+          count: openViews.length,
+          expectedCashXof: openViews.reduce((sum, v) => sum + v.totals.expectedCashXof, 0),
+        },
+      };
+    });
+  }
+}

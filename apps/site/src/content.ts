@@ -50,12 +50,12 @@ export interface Module {
 export const MODULES: Module[] = [
   {
     id: 'caisse',
-    status: 'soon',
+    status: 'ok',
     tab: 'Encaisser',
     title: 'Une caisse ouverte H24, des responsabilités claires',
     points: [
       'Sessions de caisse nominatives : chaque encaissement a un responsable',
-      'Passation entre équipes avec comptage et confirmation de l’entrant',
+      'Passation entre équipes : le sortant compte, l’entrant recompte et confirme',
       'Connexion du caissier par PIN, verrouillage automatique du poste',
     ],
     highlight: { value: 'H24', label: 'sans fermer la caisse aux changements d’équipe' },
@@ -133,7 +133,7 @@ export const PILLARS = [
   {
     eyebrow: 'Responsabilité',
     title: 'Fini les écarts de caisse sans responsable',
-    text: 'En développement : lors d’une relève, l’équipe sortante compte, l’équipe entrante confirme. Un écart est daté, attribué et suivi jusqu’à sa résolution. Vous saurez qui a encaissé quoi, et quand.',
+    text: 'Lors d’une relève, la personne sortante compte, l’entrante recompte et confirme, éventuellement avec réserve. Chaque écart est daté, attribué et visible dans le rapport de la journée. Vous saurez qui a encaissé quoi, et quand.',
     cta: 'Voir les forfaits',
     href: '#tarifs',
   },
@@ -221,7 +221,7 @@ export const FAQ = [
   },
   {
     q: 'PHARVO convient-il aux pharmacies avec plusieurs équipes ?',
-    a: 'Oui, c’est sa raison d’être. Les équipes du matin, du soir et de la nuit, les groupes et les droits par rôle sont déjà disponibles. La passation de caisse entre équipes est en développement.',
+    a: 'Oui, c’est sa raison d’être. Les équipes du matin, du soir et de la nuit, les groupes et les droits par rôle sont déjà disponibles. La passation de caisse entre équipes est disponible : la caisse ne ferme pas, l’entrant recompte et confirme.',
   },
   {
     q: 'PHARVO peut-il accompagner plusieurs officines ?',
@@ -233,6 +233,6 @@ export const FAQ = [
   },
   {
     q: 'Où en est PHARVO aujourd’hui ?',
-    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket) les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture) et le crédit client (plafonds, remboursements, retards) sont opérationnels. Le tiers payant, la passation entre équipes, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
+    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes et le rapport de journée sont opérationnels. Le tiers payant, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
   },
 ];

@@ -9,6 +9,7 @@ import {
 import { useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
+import { RecentHandovers } from './Handovers';
 import {
   Badge,
   Button,
@@ -197,6 +198,8 @@ export function CashScreen() {
           </div>
         </section>
       )}
+
+      {canView && <RecentHandovers />}
 
       <DrawersSection drawers={drawers} canConfigure={canConfigure} />
       {canConfigure && <LockSetting />}

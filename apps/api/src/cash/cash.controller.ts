@@ -3,16 +3,20 @@ import {
   cashDrawerInputSchema,
   cashDrawerStatusSchema,
   closeCashSessionSchema,
+  dakarToday,
+  dayInputSchema,
+  handoverSchema,
   openCashSessionSchema,
   posSettingsSchema,
 } from '@pharvo/domain';
 import { z } from 'zod';
 import { PermissionsService } from '../access/permissions.service';
-import { NotFoundError, ValidationError } from '../common/errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../common/errors';
 import { parseBody } from '../common/validation';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
 import { CashService } from './cash.service';
+import { HandoverService } from './handover.service';
 
 const uuid = z.string().uuid();
 
@@ -25,6 +29,7 @@ const uuid = z.string().uuid();
 export class CashController {
   constructor(
     private readonly cash: CashService,
+    private readonly handovers: HandoverService,
     private readonly perms: PermissionsService,
   ) {}
 
@@ -85,6 +90,42 @@ export class CashController {
   async close(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     await this.perms.require(auth, 'cash_session', 'create');
     return this.cash.close(auth, parseBody(closeCashSessionSchema, body));
+  }
+
+  /** Passation (S8) : le sortant compte, l'entrant s'identifie et recompte, sur ce poste. */
+  @Post('sessions/current/handover')
+  async handover(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    await this.perms.require(auth, 'handover', 'create');
+    return this.handovers.handover(auth, parseBody(handoverSchema, body));
+  }
+
+  @Get('handovers')
+  async listHandovers(@CurrentAuth() auth: AuthContext, @Query('limit') limit?: string) {
+    const decision = await this.perms.requireAny(auth, [
+      { module: 'cash_session', action: 'view' },
+      { module: 'handover', action: 'view' },
+    ]);
+    const n = limit === undefined || limit === '' ? 20 : Number(limit);
+    if (!Number.isSafeInteger(n) || n < 1) throw new ValidationError('Pagination invalide');
+    return this.handovers.list(auth, {
+      onlyMine: decision.scope === 'own',
+      limit: Math.min(n, 200),
+    });
+  }
+
+  /** Rapport de journée (clôture journalière sans fermer les caisses). */
+  @Get('day-report')
+  async dayReport(@CurrentAuth() auth: AuthContext, @Query('day') day?: string) {
+    const decision = await this.perms.require(auth, 'cash_session', 'view');
+    if (decision.scope === 'own') {
+      throw new ForbiddenError(
+        'Le rapport de journée couvre toutes les caisses : droit insuffisant',
+      );
+    }
+    const d = day ? day : dakarToday();
+    if (!dayInputSchema.safeParse(d).success) throw new ValidationError('Date attendue AAAA-MM-JJ');
+    return this.handovers.dayReport(auth, d);
   }
 
   @Get('sessions')

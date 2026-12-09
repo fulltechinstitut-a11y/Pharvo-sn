@@ -4,6 +4,7 @@ import { MODULES, type ScreenId } from './modules';
 import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
 import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
+import { DayReportScreen } from './screens/DayReport';
 import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
@@ -33,6 +34,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   receptions: ReceptionsScreen,
   cash: CashScreen,
   customers: CustomersScreen,
+  day: DayReportScreen,
 };
 
 export function App() {
