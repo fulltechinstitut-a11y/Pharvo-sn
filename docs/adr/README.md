@@ -11,4 +11,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0004](0004-identite-sessions-mfa.md)     | Identité, sessions révocables et double authentification | acceptée                            |
 | [0005](0005-groupes-roles-permissions.md) | Groupes, rôles et matrice de permissions                 | acceptée                            |
 | [0006](0006-hebergement-base-supabase.md) | Base hébergée sur Supabase (PostgreSQL managé)           | proposée                            |
+| [0007](0007-catalogue-lots-mouvements.md) | Catalogue, lots et stock par mouvements typés            | proposée                            |
 | —                                         | Poste de caisse : PWA ou coquille desktop (Tauri)        | à décider après prototype (phase 1) |

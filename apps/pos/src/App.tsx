@@ -49,10 +49,12 @@ export function App({ lockAfterMs = LOCK_AFTER_MS }: { lockAfterMs?: number }) {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <header className="flex items-center gap-3 bg-pharvo-700 px-4 py-2 text-white">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-pharvo-700 px-3 py-2 text-white sm:px-4">
         <img src="/logo.png" alt="" className="h-8 w-8 rounded" />
-        <span className="font-semibold">PHARVO · Poste de caisse</span>
-        <span className="ml-auto text-sm">
+        <span className="font-semibold">
+          PHARVO<span className="hidden sm:inline"> · Poste de caisse</span>
+        </span>
+        <span className="ml-auto truncate text-sm">
           {phase.name === 'open' ? (
             <>
               Caissier : <strong>{phase.cashier.fullName}</strong>
@@ -64,17 +66,17 @@ export function App({ lockAfterMs = LOCK_AFTER_MS }: { lockAfterMs?: number }) {
           )}
         </span>
         {phase.name === 'open' && (
-          <div className="flex gap-2">
+          <div className="flex w-full gap-2 sm:w-auto">
             <Button
               variant="secondary"
-              className="py-1.5 text-sm"
+              className="flex-1 py-1.5 text-sm sm:flex-none"
               onClick={() => void lock(phase.cashier)}
             >
               Verrouiller
             </Button>
             <Button
               variant="secondary"
-              className="py-1.5 text-sm"
+              className="flex-1 py-1.5 text-sm sm:flex-none"
               onClick={() => void switchCashier()}
             >
               Changer de caissier
@@ -83,7 +85,7 @@ export function App({ lockAfterMs = LOCK_AFTER_MS }: { lockAfterMs?: number }) {
         )}
       </header>
       <StatusBar />
-      <main className="grid flex-1 place-items-center p-6">
+      <main className="grid flex-1 place-items-center p-3 sm:p-6">
         {phase.name === 'setup' && <DeviceSetup onDone={() => setPhase({ name: 'login' })} />}
         {phase.name === 'login' && (
           <Login

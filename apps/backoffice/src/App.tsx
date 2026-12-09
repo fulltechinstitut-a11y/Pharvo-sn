@@ -2,10 +2,12 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { deviceStore } from './device';
 import { MODULES, type ScreenId } from './modules';
 import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
+import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
 import { HistoryScreen } from './screens/History';
 import { RolesScreen } from './screens/Roles';
+import { StockScreen } from './screens/Stock';
 import { UsersScreen } from './screens/Users';
 import { SessionProvider, useAuth, useSession } from './session';
 import { useApiHealth, type ApiState } from './useApiHealth';
@@ -23,6 +25,8 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   roles: RolesScreen,
   devices: DevicesScreen,
   history: HistoryScreen,
+  catalog: CatalogScreen,
+  stock: StockScreen,
 };
 
 export function App() {
@@ -69,20 +73,75 @@ function Shell() {
     const fromHash = window.location.hash.slice(1) as ScreenId;
     return visible.some((m) => m.screen === fromHash) ? fromHash : firstScreen;
   });
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (screen) window.location.hash = screen;
+    setMenuOpen(false);
   }, [screen]);
+  // Bouton « retour » du navigateur ou lien direct (#catalog, #stock…).
+  useEffect(() => {
+    const onHash = () => {
+      const id = window.location.hash.slice(1) as ScreenId;
+      if (visible.some((m) => m.screen === id)) setScreen(id);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  });
   const Screen = screen ? SCREENS[screen] : null;
   const roleNames = me.isOwner
     ? 'Titulaire'
     : permissions.roles.map((r) => r.name).join(', ') || 'Aucun rôle';
 
+  const current = visible.find((m) => m.screen === screen);
+
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
-      <nav className="flex w-64 shrink-0 flex-col bg-pharvo-700 p-4 text-white">
+    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
+      {/* Téléphone et tablette : barre du haut, menu en tiroir. Ordinateur : menu fixe à gauche. */}
+      <header className="sticky top-0 z-30 flex items-center gap-3 bg-pharvo-700 px-4 py-3 text-white lg:hidden">
+        <button
+          type="button"
+          onClick={() => setMenuOpen(true)}
+          aria-label="Ouvrir le menu"
+          aria-expanded={menuOpen}
+          className="-m-2 rounded p-2 hover:bg-white/10"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className="h-6 w-6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+          </svg>
+        </button>
+        <img src="/logo.png" alt="" className="h-7 w-7 rounded" />
+        <span className="truncate font-semibold">{current?.label ?? 'PHARVO'}</span>
+      </header>
+      {menuOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden"
+          onClick={() => setMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <nav
+        aria-label="Modules"
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-pharvo-700 p-4 text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:translate-x-0 ${
+          menuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
         <div className="mb-6 flex items-center gap-2">
           <img src="/logo.png" alt="" className="h-8 w-8 rounded" />
-          <span className="font-semibold">PHARVO</span>
+          <span className="flex-1 font-semibold">PHARVO</span>
+          <button
+            type="button"
+            onClick={() => setMenuOpen(false)}
+            aria-label="Fermer le menu"
+            className="-m-2 rounded p-2 hover:bg-white/10 lg:hidden"
+          >
+            ✕
+          </button>
         </div>
         <ul className="flex-1 space-y-1 text-sm">
           {visible.map((m) =>
@@ -90,8 +149,11 @@ function Shell() {
               <li key={m.label}>
                 <button
                   type="button"
-                  onClick={() => setScreen(m.screen!)}
-                  className={`w-full rounded px-2 py-1.5 text-left ${
+                  onClick={() => {
+                    setScreen(m.screen!);
+                    setMenuOpen(false);
+                  }}
+                  className={`w-full rounded px-2 py-2 text-left lg:py-1.5 ${
                     screen === m.screen ? 'bg-white/15 font-medium' : 'hover:bg-white/10'
                   }`}
                 >
@@ -123,7 +185,7 @@ function Shell() {
           </button>
         </div>
       </nav>
-      <main className="min-w-0 flex-1 p-8">
+      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
         {Screen ? (
           <Screen />
         ) : (

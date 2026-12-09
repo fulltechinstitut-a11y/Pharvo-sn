@@ -181,8 +181,9 @@ describe.skipIf(!hasDb)('journal append-only (PostgreSQL)', () => {
       await expect(
         db.withPlatform((c) => c.query('DELETE FROM operations WHERE id = $1', [operation.id])),
       ).rejects.toThrow(/append-only/);
+      // Refusé par le trigger, ou plus tôt encore par les clés étrangères (lots, mouvements de stock).
       await expect(db.withPlatform((c) => c.query('TRUNCATE operations'))).rejects.toThrow(
-        /append-only/,
+        /append-only|referenced in a foreign key/,
       );
     });
 

@@ -1,6 +1,11 @@
 import { Injectable, type OnModuleDestroy } from '@nestjs/common';
-import { Pool, type PoolClient } from 'pg';
+import { Pool, types, type PoolClient } from 'pg';
 import { pgConfigFromEnv } from './pg-config';
+
+// Une colonne DATE (ex. péremption d'un lot) est une date de calendrier, sans heure ni fuseau :
+// on la garde telle quelle (« AAAA-MM-JJ ») au lieu d'en faire un Date JavaScript, qui la
+// décalerait d'un jour selon le fuseau du serveur.
+types.setTypeParser(types.builtins.DATE, (v) => v);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
