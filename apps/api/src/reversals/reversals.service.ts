@@ -282,7 +282,9 @@ export class ReversalsService {
             auth,
             input.decision === 'approve' ? 'sensitive.approve' : 'sensitive.reject',
             { requestId, saleId: req.saleId, saleNo: req.saleNo },
-            input.comment ?? null,
+            // Le journal exige un motif pour toute opération liée : la validation peut être muette.
+            input.comment?.trim() ||
+              (input.decision === 'approve' ? 'Demande validée' : 'Demande refusée'),
           ),
           amountXof: req.amountXof,
           linkedOperationId: requestId,

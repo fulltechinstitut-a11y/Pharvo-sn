@@ -363,6 +363,12 @@ describe.skipIf(!hasDb)('annulations et retours (PostgreSQL)', () => {
     const sale = await sell(cashier, 1, [{ method: 'cash', amountXof: 600 }]);
     offset += 8 * 24 * 60 * 60 * 1000;
     cashier = await login('ibou.diallo');
+    // La base date la dernière activité avec sa propre horloge : on la cale sur l'horloge avancée.
+    await app
+      .get(DatabaseService)
+      .withTenant(a.tenantId, (c) =>
+        c.query('UPDATE auth_sessions SET last_seen_at = $1', [new Date(Date.now())]),
+      );
     const r = await ask(cashier, sale.id, { kind: 'cancel' });
     expect(r.status).toBe(400);
     expect(r.body.message).toMatch(/plus de 7 jour/);

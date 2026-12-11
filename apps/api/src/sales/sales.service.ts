@@ -402,8 +402,8 @@ export class SalesService {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const params: unknown[] = [limit];
       const where: string[] = [];
-      if (onlyMine) where.push(`created_by = ${params.push(auth.userId)}`);
-      if (saleNo !== null) where.push(`sale_no = ${params.push(saleNo)}`);
+      if (onlyMine) where.push(`created_by = $${params.push(auth.userId)}`);
+      if (saleNo !== null) where.push(`sale_no = $${params.push(saleNo)}`);
       const { rows } = await client.query<{ id: string }>(
         `SELECT id FROM sales ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
          ORDER BY sale_no DESC LIMIT $1`,
