@@ -26,11 +26,19 @@ export class SalesController {
   }
 
   @Get()
-  async list(@CurrentAuth() auth: AuthContext, @Query('limit') limit?: string) {
+  async list(
+    @CurrentAuth() auth: AuthContext,
+    @Query('limit') limit?: string,
+    @Query('no') no?: string,
+  ) {
     const decision = await this.perms.require(auth, 'sales', 'view');
     const n = limit === undefined || limit === '' ? 50 : Number(limit);
     if (!Number.isSafeInteger(n) || n < 1) throw new ValidationError('Pagination invalide');
-    return this.sales.list(auth, Math.min(n, 200), decision.scope === 'own');
+    const saleNo = no === undefined || no === '' ? null : Number(no);
+    if (saleNo !== null && (!Number.isSafeInteger(saleNo) || saleNo < 1)) {
+      throw new ValidationError('Numéro de ticket invalide');
+    }
+    return this.sales.list(auth, Math.min(n, 200), decision.scope === 'own', saleNo);
   }
 
   @Get(':id')

@@ -54,6 +54,14 @@ interface DayReport {
   generatedAt: string;
   sales: { count: number; totalXof: number; byMethod: Record<PaymentMethod, number> };
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
+  /** Annulations et retours appliqués (ADR-0018) ; absents des rapports antérieurs. */
+  reversals?: {
+    count: number;
+    totalXof: number;
+    byMethod: Record<PaymentMethod, number>;
+    pendingCount: number;
+  };
+  netSalesXof?: number;
   sessions: ReportSession[];
   handovers: Handover[];
   gaps: { count: number; totalXof: number; shortXof: number; overXof: number };
@@ -120,6 +128,20 @@ export function DayReportScreen() {
               </div>
               <div className="text-sm text-slate-500">{r.sales.count} ticket(s)</div>
             </Card>
+            {r.reversals && r.netSalesXof !== undefined && (
+              <Card className="p-4">
+                <div className="text-sm text-slate-500">Annulations et retours</div>
+                <div className="mt-1 text-2xl font-bold" aria-label="Annulations et retours">
+                  {r.reversals.count ? `− ${formatXof(r.reversals.totalXof)}` : 'Aucun'}
+                </div>
+                <div className="text-sm text-slate-500">
+                  Ventes nettes {formatXof(r.netSalesXof)}
+                  {r.reversals.pendingCount
+                    ? ` · ${r.reversals.pendingCount} demande(s) en attente, non comptée(s)`
+                    : ''}
+                </div>
+              </Card>
+            )}
             <Card className="p-4">
               <div className="text-sm text-slate-500">Remboursements de crédit</div>
               <div className="mt-1 text-2xl font-bold">{formatXof(r.repayments.totalXof)}</div>

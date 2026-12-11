@@ -15,6 +15,7 @@ import { ReceptionsScreen } from './screens/Receptions';
 import { RolesScreen } from './screens/Roles';
 import { StockScreen } from './screens/Stock';
 import { UsersScreen } from './screens/Users';
+import { ValidationsScreen } from './screens/Validations';
 import { SessionProvider, useAuth, useSession } from './session';
 import { useApiHealth, type ApiState } from './useApiHealth';
 
@@ -38,6 +39,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   customers: CustomersScreen,
   day: DayReportScreen,
   anomalies: AnomaliesScreen,
+  validations: ValidationsScreen,
 };
 
 export function App() {

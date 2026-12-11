@@ -67,6 +67,17 @@ export interface DayReport {
   generatedAt: string;
   sales: { count: number; totalXof: number; byMethod: Record<PaymentMethod, number> };
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
+  /**
+   * Annulations et retours appliqués dans la journée (ADR-0018), par moyen de remboursement ;
+   * les demandes en attente n'y figurent pas. Ventes nettes = ventes − annulations.
+   */
+  reversals: {
+    count: number;
+    totalXof: number;
+    byMethod: Record<PaymentMethod, number>;
+    pendingCount: number;
+  };
+  netSalesXof: number;
   /** Sessions ouvertes pendant la journée (même partiellement). */
   sessions: (CashSessionView & { endedBy: 'close' | 'handover' | null })[];
   handovers: HandoverView[];
@@ -496,6 +507,29 @@ export class HandoverService {
           }
         }
       }
+      const reversedBy = { cash: 0, wave: 0, orange_money: 0, card: 0, credit: 0 } as Record<
+        PaymentMethod,
+        number
+      >;
+      const { rows: rv } = await client.query<{ n: string; total: string }>(
+        `SELECT count(*) AS n, coalesce(sum(total_xof), 0) AS total FROM sale_reversals
+         WHERE created_at >= $1 AND created_at < $2`,
+        [from, to],
+      );
+      const { rows: rvm } = await client.query<{ method: PaymentMethod; amount: string }>(
+        `SELECT f.method, sum(f.amount_xof) AS amount
+         FROM sale_reversal_refunds f JOIN sale_reversals r ON r.id = f.reversal_id
+         WHERE r.created_at >= $1 AND r.created_at < $2 GROUP BY f.method`,
+        [from, to],
+      );
+      for (const m of rvm) reversedBy[m.method] = Number(m.amount);
+      const { rows: pend } = await client.query<{ n: string }>(
+        `SELECT count(*) AS n FROM sensitive_requests r
+         WHERE NOT EXISTS (SELECT 1 FROM sensitive_decisions d WHERE d.request_id = r.id)
+           AND NOT EXISTS (SELECT 1 FROM sale_reversals v WHERE v.request_id = r.id)`,
+      );
+      const reversalsTotal = Number(rv[0]!.total);
+
       const open = await client.query<{ id: string }>(
         `SELECT id FROM cash_sessions WHERE status = 'open'`,
       );
@@ -543,6 +577,13 @@ export class HandoverService {
         generatedAt: now().toISOString(),
         sales: { count: Number(s[0]!.n), totalXof: Number(s[0]!.total), byMethod },
         repayments: { count: repCount, totalXof: repTotal, byMethod: repaidBy },
+        reversals: {
+          count: Number(rv[0]!.n),
+          totalXof: reversalsTotal,
+          byMethod: reversedBy,
+          pendingCount: Number(pend[0]!.n),
+        },
+        netSalesXof: Number(s[0]!.total) - reversalsTotal,
         sessions: sessions.map((x) => ({
           ...x,
           endedBy: x.status === 'open' ? null : byHandover.has(x.id) ? 'handover' : 'close',

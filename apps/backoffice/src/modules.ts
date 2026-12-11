@@ -12,7 +12,8 @@ export type ScreenId =
   | 'cash'
   | 'customers'
   | 'day'
-  | 'anomalies';
+  | 'anomalies'
+  | 'validations';
 
 export interface NavItem {
   label: string;
@@ -86,7 +87,17 @@ export const MODULES: NavItem[] = [
       { module: 'settings', action: 'configure' },
     ],
   },
-  { label: 'Validations en attente', sprint: 'S9' },
+  {
+    label: 'Validations en attente',
+    sprint: 'S9',
+    screen: 'validations',
+    requires: [
+      { module: 'cancellation', action: 'validate' },
+      { module: 'cancellation', action: 'view' },
+      { module: 'cancellation', action: 'cancel' },
+      { module: 'settings', action: 'configure' },
+    ],
+  },
   {
     label: 'Catalogue et lots',
     sprint: 'S4',

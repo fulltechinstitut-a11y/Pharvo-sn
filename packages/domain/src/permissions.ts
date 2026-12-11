@@ -133,6 +133,8 @@ export interface PermissionContext {
   activeGroupIds: readonly string[];
   /** Montant de l'opération envisagée, si elle en a un. */
   amountXof?: number | null;
+  /** Seuil de double validation de l'officine, quand la permission ne fixe pas le sien. */
+  defaultSecondApprovalAboveXof?: number;
 }
 
 /** Minutes écoulées depuis minuit, heure de Dakar (UTC+0 sans heure d'été). */
@@ -174,8 +176,8 @@ function evaluateGrant(grant: PermissionGrant, ctx: PermissionContext): Permissi
   const amount = ctx.amountXof ?? null;
   if (amount !== null && l.maxAmountXof !== undefined && amount > l.maxAmountXof)
     return { allowed: false, reason: 'amount_exceeded' };
-  const requiresSecondApproval =
-    amount !== null && l.secondApprovalAboveXof !== undefined && amount > l.secondApprovalAboveXof;
+  const threshold = l.secondApprovalAboveXof ?? ctx.defaultSecondApprovalAboveXof;
+  const requiresSecondApproval = amount !== null && threshold !== undefined && amount > threshold;
   return { allowed: true, scope: grant.scope, requiresSecondApproval };
 }
 

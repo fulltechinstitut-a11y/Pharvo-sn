@@ -32,6 +32,8 @@ export interface CashTotals {
   byMethod: Record<PaymentMethod, number>;
   /** Remboursements de crédit client encaissés dans la session (ADR-0012). */
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
+  /** Annulations et retours dont les espèces sont sorties de cette caisse (ADR-0018). */
+  refunds: { count: number; cashXof: number };
   /** Fonds théorique espèces, recalculé à chaque lecture. */
   expectedCashXof: number;
 }
@@ -532,6 +534,7 @@ export class CashService {
           openingFloatXof: float,
           cashSalesXof: t.byMethod.cash,
           creditRepaymentsCashXof: t.repayments.byMethod.cash,
+          cashRefundsXof: t.refunds.cashXof,
         });
         const closingExpected =
           r.closing_expected_xof === null ? null : Number(r.closing_expected_xof);
@@ -588,6 +591,7 @@ export class CashService {
           number
         >,
       },
+      refunds: { count: 0, cashXof: 0 },
     });
     const out = new Map(ids.map((id) => [id, empty()]));
     const { rows: sales } = await client.query<{ id: string; n: string; total: string }>(
@@ -629,6 +633,16 @@ export class CashService {
       t.count += Number(r.n);
       t.totalXof += Number(r.amount);
       t.byMethod[r.method] = Number(r.amount);
+    }
+    const { rows: refunded } = await client.query<{ id: string; n: string; amount: string }>(
+      `SELECT rv.cash_session_id AS id, count(*) AS n, sum(f.amount_xof) AS amount
+       FROM sale_reversals rv JOIN sale_reversal_refunds f ON f.reversal_id = rv.id
+       WHERE f.method = 'cash' AND rv.cash_session_id = ANY($1::uuid[])
+       GROUP BY rv.cash_session_id`,
+      [ids],
+    );
+    for (const r of refunded) {
+      out.get(r.id)!.refunds = { count: Number(r.n), cashXof: Number(r.amount) };
     }
     return out;
   }
