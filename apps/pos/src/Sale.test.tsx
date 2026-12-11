@@ -108,6 +108,87 @@ describe('écran de vente', () => {
     expect(screen.getByRole('button', { name: 'Imprimer le ticket' })).toBeTruthy();
   });
 
+  it('accorde une remise motivée ; au-delà du seuil, une autre personne la valide sur place', async () => {
+    let attempt = 0;
+    const calls = mockApi({
+      '/pricing/settings': () => ({
+        body: {
+          discountAboveXof: 1000,
+          discountAbovePct: 10,
+          discountReasons: ['Client fidèle', 'Autre'],
+          priceChangeAbovePct: 10,
+        },
+      }),
+      '/catalog/barcodes/6111111111116': () => ({ body: PARA }),
+      '/sales': (b) =>
+        ++attempt === 1
+          ? {
+              status: 403,
+              body: { code: 'discount_approval_required', message: 'Validation requise' },
+            }
+          : {
+              status: 201,
+              body: {
+                ...sold(b).body,
+                totalXof: 960,
+                cashTenderedXof: null,
+                changeXof: 0,
+                discount: {
+                  kind: 'percent',
+                  value: 20,
+                  grossXof: 1200,
+                  amountXof: 240,
+                  reason: 'Client fidèle',
+                  approvedByName: 'Awa Diop',
+                },
+                payments: [{ method: 'cash', amountXof: 960, reference: null }],
+              },
+            },
+    });
+    render(<SaleScreen canDiscount />);
+    const search = screen.getByLabelText('Produit');
+    for (let i = 0; i < 2; i++) {
+      fireEvent.change(search, { target: { value: '6111111111116' } });
+      fireEvent.submit(search);
+      await waitFor(() => expect(screen.getByLabelText(`Quantité ${PARA.name}`)).toBeTruthy());
+    }
+    await waitFor(() =>
+      expect((screen.getByLabelText(`Quantité ${PARA.name}`) as HTMLInputElement).value).toBe('2'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Encaisser' }));
+    fireEvent.click(screen.getByText('Accorder une remise'));
+    fireEvent.change(screen.getByLabelText('Remise en %'), { target: { value: '20' } });
+    expect(screen.getByLabelText('Net à payer').textContent).toMatch(/^960 F$/);
+    expect(screen.getByText(/au-delà du seuil/)).toBeTruthy();
+    await waitFor(() =>
+      expect((screen.getByLabelText('Montant Espèces') as HTMLInputElement).value).toBe('960'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Valider la vente' }));
+
+    fireEvent.change(await screen.findByLabelText('Identifiant du pharmacien'), {
+      target: { value: 'awa.diop' },
+    });
+    fireEvent.change(screen.getByLabelText('PIN ou mot de passe du pharmacien'), {
+      target: { value: '4826' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Accepter la remise' }));
+
+    expect(await screen.findByText('Vente n° 7 enregistrée.')).toBeTruthy();
+    expect(screen.getByText(/avec l’accord de Awa Diop/)).toBeTruthy();
+    const posts = calls.filter((c) => c.path === '/sales');
+    expect(posts).toHaveLength(2);
+    expect(posts[0]!.body.clientSaleId).toBe(posts[1]!.body.clientSaleId);
+    expect(posts[1]!.body).toMatchObject({
+      payments: [{ method: 'cash', amountXof: 960 }],
+      discount: {
+        kind: 'percent',
+        value: 20,
+        reason: 'Client fidèle',
+        approver: { login: 'awa.diop', secret: '4826' },
+      },
+    });
+  });
+
   it('exige une référence Wave et bloque tant que le paiement ne couvre pas le total', async () => {
     mockApi({ '/catalog/barcodes/6111111111116': () => ({ body: PARA }) });
     render(<SaleScreen />);

@@ -95,6 +95,8 @@ export const MODULES: NavItem[] = [
       { module: 'cancellation', action: 'validate' },
       { module: 'cancellation', action: 'view' },
       { module: 'cancellation', action: 'cancel' },
+      { module: 'discount_price', action: 'validate' },
+      { module: 'discount_price', action: 'view' },
       { module: 'settings', action: 'configure' },
     ],
   },

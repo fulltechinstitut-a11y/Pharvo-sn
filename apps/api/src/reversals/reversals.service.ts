@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   allocateRefund,
+  discountedRefund,
   planReversal,
   REFUND_ORDER,
   reversalSettingsOf,
@@ -118,6 +119,13 @@ export class ReversalsService {
         deadline: deadline.toISOString(),
         expired: now() > deadline,
         reasons: settings.reasons,
+        // Ticket remisé : le poste calcule le montant rendu au prorata (ADR-0019).
+        grossXof: sale.grossXof,
+        netXof: sale.netXof,
+        refundableXof: Object.entries(sale.paid).reduce(
+          (s, [m, v]) => s + (v ?? 0) - (reserved.refunds[m as PaymentMethod] ?? 0),
+          0,
+        ),
         lines: sale.lines.map((l) => ({
           lineNo: l.lineNo,
           productName: l.productName,
@@ -183,6 +191,25 @@ export class ReversalsService {
           for (const m of REFUND_ORDER) {
             refundable[m] = (sale.paid[m] ?? 0) - (reserved.refunds[m] ?? 0);
           }
+          // Ticket remisé (ADR-0019) : on rend au prorata du net payé ; le retour qui solde le
+          // ticket rend tout ce qui reste.
+          const completes = sale.lines.every(
+            (l) =>
+              (reserved.quantities.get(l.lineNo) ?? 0) +
+                (plan.lines.find((x) => x.lineNo === l.lineNo)?.quantity ?? 0) ===
+              l.quantity,
+          );
+          const remaining = Object.values(refundable).reduce((a, b) => a + (b ?? 0), 0);
+          plan = {
+            ...plan,
+            totalXof: discountedRefund(
+              plan.totalXof,
+              { grossXof: sale.grossXof, netXof: sale.netXof },
+              remaining,
+              completes,
+            ),
+          };
+          if (plan.totalXof <= 0) throw new Error('Rien à rembourser sur ce ticket');
           refunds = allocateRefund(plan.totalXof, refundable);
         } catch (e) {
           throw new ValidationError((e as Error).message);
@@ -534,7 +561,7 @@ export class ReversalsService {
                 du.full_name AS decided_by_name, d.created_at AS decided_at,
                 d.comment AS decision_comment, rv.id AS reversal_id
          FROM sensitive_requests r
-         JOIN sales s ON s.id = r.sale_id
+         JOIN sales s ON s.id = r.sale_id AND r.type = 'sale_reversal'
          JOIN users u ON u.id = r.requested_by
          JOIN devices dv ON dv.id = r.device_id
          LEFT JOIN sensitive_decisions d ON d.request_id = r.id
@@ -571,8 +598,15 @@ export class ReversalsService {
   }
 
   private async loadSale(client: PoolClient, saleId: string) {
-    const { rows } = await client.query<{ sale_no: string; created_at: Date }>(
-      'SELECT sale_no, created_at FROM sales WHERE id = $1',
+    const { rows } = await client.query<{
+      sale_no: string;
+      created_at: Date;
+      total_xof: string;
+      discount_xof: string | null;
+    }>(
+      `SELECT s.sale_no, s.created_at, s.total_xof, sd.amount_xof AS discount_xof
+       FROM sales s LEFT JOIN sale_discounts sd ON sd.sale_id = s.id
+       WHERE s.id = $1`,
       [saleId],
     );
     if (!rows[0]) throw new NotFoundError('Vente introuvable');
@@ -595,6 +629,8 @@ export class ReversalsService {
     return {
       saleNo: Number(rows[0].sale_no),
       createdAt: rows[0].created_at,
+      netXof: Number(rows[0].total_xof),
+      grossXof: Number(rows[0].total_xof) + Number(rows[0].discount_xof ?? 0),
       lines: lines.map((l) => ({
         lineNo: l.line_no,
         productName: l.product_name,

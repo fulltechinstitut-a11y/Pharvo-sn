@@ -77,6 +77,11 @@ export interface DayReport {
     byMethod: Record<PaymentMethod, number>;
     pendingCount: number;
   };
+  /**
+   * Remises exceptionnelles accordées dans la journée (ADR-0019). Les ventes sont déjà nettes
+   * des remises : ce total dit ce qui a été cédé.
+   */
+  discounts: { count: number; totalXof: number };
   netSalesXof: number;
   /** Sessions ouvertes pendant la journée (même partiellement). */
   sessions: (CashSessionView & { endedBy: 'close' | 'handover' | null })[];
@@ -525,10 +530,17 @@ export class HandoverService {
       for (const m of rvm) reversedBy[m.method] = Number(m.amount);
       const { rows: pend } = await client.query<{ n: string }>(
         `SELECT count(*) AS n FROM sensitive_requests r
-         WHERE NOT EXISTS (SELECT 1 FROM sensitive_decisions d WHERE d.request_id = r.id)
+         WHERE r.type = 'sale_reversal'
+           AND NOT EXISTS (SELECT 1 FROM sensitive_decisions d WHERE d.request_id = r.id)
            AND NOT EXISTS (SELECT 1 FROM sale_reversals v WHERE v.request_id = r.id)`,
       );
       const reversalsTotal = Number(rv[0]!.total);
+      const { rows: disc } = await client.query<{ n: string; total: string }>(
+        `SELECT count(*) AS n, coalesce(sum(sd.amount_xof), 0) AS total
+         FROM sale_discounts sd JOIN sales s ON s.id = sd.sale_id
+         WHERE s.created_at >= $1 AND s.created_at < $2`,
+        [from, to],
+      );
 
       const open = await client.query<{ id: string }>(
         `SELECT id FROM cash_sessions WHERE status = 'open'`,
@@ -583,6 +595,7 @@ export class HandoverService {
           byMethod: reversedBy,
           pendingCount: Number(pend[0]!.n),
         },
+        discounts: { count: Number(disc[0]!.n), totalXof: Number(disc[0]!.total) },
         netSalesXof: Number(s[0]!.total) - reversalsTotal,
         sessions: sessions.map((x) => ({
           ...x,

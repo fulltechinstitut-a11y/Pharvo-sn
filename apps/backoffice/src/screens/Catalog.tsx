@@ -26,6 +26,7 @@ import {
   useAction,
   useResource,
 } from '../ui';
+import { ProductPrices } from './Pricing';
 import { ExpiryBadge, movementLabel } from './stock-ui';
 
 type Alert = '' | 'low' | 'over' | 'soon' | 'expired';
@@ -541,6 +542,12 @@ function ProductFormModal({
           />
         </Field>
       )}
+      {priceChanged && !priceBlocked && (
+        <Notice>
+          Au-delà du seuil de variation fixé par l’officine (10 % par défaut), le nouveau prix
+          attendra la validation d’une autre personne habilitée ; l’ancien reste appliqué jusque-là.
+        </Notice>
+      )}
       {priceBlocked && (
         <Notice>
           Changer le prix demande la permission « Remises et prix : valider ». Demandez au titulaire
@@ -676,6 +683,8 @@ function ProductScreen({ id, onBack }: { id: string; onBack: () => void }) {
               </div>
             )}
           </Card>
+
+          <ProductPrices productId={p.id} version={p.version} />
 
           <h2 className="mb-2 mt-6 font-semibold">Lots</h2>
           <LotsView
