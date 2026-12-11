@@ -1,5 +1,11 @@
 import {
   checkPayments,
+  DEFAULT_PRICING_SETTINGS,
+  discountAmount,
+  discountExceedsThresholds,
+  OTHER_REASON,
+  type DiscountKind,
+  type PricingSettings,
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS,
   PAYMENT_REFERENCE_REQUIRED,
@@ -38,6 +44,14 @@ export interface SaleView {
   prescriptionValidatedByName: string | null;
   customerName: string | null;
   creditApprovedByName: string | null;
+  discount?: {
+    kind: DiscountKind;
+    value: number;
+    grossXof: number;
+    amountXof: number;
+    reason: string;
+    approvedByName: string | null;
+  } | null;
   lines: {
     lineNo: number;
     productName: string;
@@ -66,15 +80,18 @@ const newId = () => crypto.randomUUID();
  * onSold : la vente est enregistrée (mise à jour du fonds de caisse). onSessionLost : la session
  * de caisse n'est plus ouverte (fermée ailleurs) : retour à l'ouverture de caisse.
  * canCredit : la personne peut laisser une part à crédit à un client (S6b-1).
+ * canDiscount : la personne peut accorder une remise exceptionnelle (ADR-0019).
  */
 export function SaleScreen({
   onSold,
   onSessionLost,
   canCredit = false,
+  canDiscount = false,
 }: {
   onSold?: (sale: SaleView) => void;
   onSessionLost?: () => void;
   canCredit?: boolean;
+  canDiscount?: boolean;
 } = {}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [step, setStep] = useState<'cart' | 'pay'>('cart');
@@ -138,6 +155,7 @@ export function SaleScreen({
           }}
           onSessionLost={onSessionLost}
           canCredit={canCredit}
+          canDiscount={canDiscount}
         />
       )}
     </section>
@@ -314,11 +332,12 @@ type Approver = { login: string; secret: string };
 
 function Payment({
   lines,
-  total,
+  total: gross,
   onBack,
   onDone,
   onSessionLost,
   canCredit,
+  canDiscount,
 }: {
   lines: CartLine[];
   total: number;
@@ -326,17 +345,67 @@ function Payment({
   onDone: (s: SaleView) => void;
   onSessionLost?: () => void;
   canCredit: boolean;
+  canDiscount: boolean;
 }) {
   // Même identifiant à chaque nouvel essai : la vente n'est jamais enregistrée deux fois.
   const [clientSaleId] = useState(newId);
+  // Remise exceptionnelle sur le total (ADR-0019).
+  const [settings, setSettings] = useState<PricingSettings>(DEFAULT_PRICING_SETTINGS);
+  const [discountOpen, setDiscountOpen] = useState(false);
+  const [discountKind, setDiscountKind] = useState<DiscountKind>('percent');
+  const [discountValue, setDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [discountComment, setDiscountComment] = useState('');
+  const [discountApprover, setDiscountApprover] = useState<Approver | null>(null);
+  useEffect(() => {
+    if (!canDiscount) return;
+    void get<PricingSettings>('/pricing/settings')
+      .then((s) => {
+        setSettings(s);
+        setDiscountReason(s.discountReasons[0] ?? '');
+      })
+      .catch(() => setDiscountReason(DEFAULT_PRICING_SETTINGS.discountReasons[0]!));
+  }, [canDiscount]);
+  const value = toInt(discountValue);
+  let discountXof = 0;
+  let discountProblem: string | null = null;
+  if (discountOpen && value) {
+    try {
+      discountXof = discountAmount(gross, discountKind, value);
+      if (discountKind === 'percent' && value > 99) discountProblem = 'Au plus 99 %';
+    } catch (e) {
+      discountProblem = (e as Error).message;
+    }
+  }
+  if (discountOpen && discountReason === OTHER_REASON && !discountComment.trim() && discountXof)
+    discountProblem = 'Précisez le motif « Autre »';
+  const discount =
+    discountOpen && discountXof > 0 && !discountProblem
+      ? {
+          kind: discountKind,
+          value: value!,
+          reason: discountReason,
+          ...(discountComment.trim() ? { comment: discountComment.trim() } : {}),
+        }
+      : null;
+  const total = gross - (discount ? discountXof : 0);
+  const discountNeedsApproval =
+    discount !== null && discountExceedsThresholds(gross, discountXof, settings);
   const [amounts, setAmounts] = useState<Amounts>({ ...EMPTY, cash: String(total) });
+  // Le montant à encaisser suit la remise tant qu'un seul moyen est saisi.
+  useEffect(() => {
+    setAmounts((a) => {
+      const filled = (Object.keys(a) as PaymentMethod[]).filter((m) => a[m].trim() !== '');
+      return filled.length === 1 ? { ...a, [filled[0]!]: String(total) } : a;
+    });
+  }, [total]);
   const [refs, setRefs] = useState<Amounts>(EMPTY);
   const [tendered, setTendered] = useState('');
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Validation demandée par l'API : ordonnance, ou crédit au-delà du plafond.
-  const [approval, setApproval] = useState<'rx' | 'credit' | null>(null);
+  // Validation demandée par l'API : ordonnance, crédit au-delà du plafond, remise au-delà du seuil.
+  const [approval, setApproval] = useState<'rx' | 'credit' | 'discount' | null>(null);
   const [prescription, setPrescription] = useState<{
     reference: string | null;
     approver: Approver;
@@ -368,12 +437,16 @@ function Payment({
     next: {
       prescription?: typeof prescription;
       creditApprover?: Approver | null;
+      discountApprover?: Approver | null;
     } = {},
   ) => {
     const rx = next.prescription !== undefined ? next.prescription : prescription;
     const credit = next.creditApprover !== undefined ? next.creditApprover : creditApprover;
+    const discountBy =
+      next.discountApprover !== undefined ? next.discountApprover : discountApprover;
     setPrescription(rx);
     setCreditApprover(credit);
+    setDiscountApprover(discountBy);
     setBusy(true);
     setError(null);
     try {
@@ -389,6 +462,7 @@ function Payment({
         customerId: check.credit > 0 ? (customer?.id ?? null) : null,
         creditApprover: check.credit > 0 ? credit : null,
         prescription: rx,
+        discount: discount ? { ...discount, approver: discountBy } : null,
       });
       onDone(sale);
     } catch (e) {
@@ -398,6 +472,9 @@ function Payment({
       } else if (e instanceof ApiError && e.code === 'credit_approval_required') {
         setCreditApprover(null);
         setApproval('credit');
+      } else if (e instanceof ApiError && e.code === 'discount_approval_required') {
+        setDiscountApprover(null);
+        setApproval('discount');
       } else if (e instanceof ApiError && e.code === 'cash_session_required' && onSessionLost)
         onSessionLost();
       else setError(errorMessage(e));
@@ -410,8 +487,104 @@ function Payment({
     <div className="space-y-5">
       <div className="flex items-baseline justify-between">
         <h2 className="text-xl font-semibold">Encaissement</h2>
-        <div className="text-2xl font-bold">{fmt(total)}</div>
+        <div className="text-right">
+          {discount && (
+            <div className="text-sm text-slate-500 line-through" aria-label="Total avant remise">
+              {fmt(gross)}
+            </div>
+          )}
+          <div className="text-2xl font-bold" aria-label="Net à payer">
+            {fmt(total)}
+          </div>
+        </div>
       </div>
+
+      {canDiscount &&
+        (discountOpen ? (
+          <fieldset className="space-y-3 rounded-xl p-3 ring-1 ring-amber-300">
+            <legend className="px-1 text-sm font-medium">Remise exceptionnelle</legend>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ['percent', '%'],
+                  ['amount', 'F CFA'],
+                ] as const
+              ).map(([k, label]) => (
+                <label
+                  key={k}
+                  className={`cursor-pointer rounded-lg px-3 py-2 text-sm ring-1 ${
+                    discountKind === k ? 'bg-pharvo-50 ring-pharvo-600' : 'ring-slate-300'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="discount-kind"
+                    className="sr-only"
+                    checked={discountKind === k}
+                    onChange={() => setDiscountKind(k)}
+                  />
+                  En {label}
+                </label>
+              ))}
+              <input
+                aria-label={discountKind === 'percent' ? 'Remise en %' : 'Remise en F CFA'}
+                inputMode="numeric"
+                className={`${inputClass} w-32`}
+                placeholder={discountKind === 'percent' ? '10' : '500'}
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value.replace(/\D/g, ''))}
+              />
+            </div>
+            <label className="block text-sm font-medium">
+              Motif de la remise
+              <select
+                className={`${inputClass} mt-1`}
+                value={discountReason}
+                onChange={(e) => setDiscountReason(e.target.value)}
+              >
+                {settings.discountReasons.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm font-medium">
+              Commentaire{discountReason === OTHER_REASON ? ' (obligatoire)' : ' (facultatif)'}
+              <input
+                className={`${inputClass} mt-1`}
+                maxLength={280}
+                value={discountComment}
+                onChange={(e) => setDiscountComment(e.target.value)}
+              />
+            </label>
+            {discountXof > 0 && !discountProblem && (
+              <p className="text-sm">
+                Remise de <strong>{fmt(discountXof)}</strong>
+                {discountNeedsApproval &&
+                  ' : au-delà du seuil, une autre personne habilitée validera avec son code.'}
+              </p>
+            )}
+            {discountProblem && <p className="text-sm text-amber-800">{discountProblem}</p>}
+            <button
+              type="button"
+              className="text-sm font-medium text-slate-600 underline"
+              onClick={() => {
+                setDiscountOpen(false);
+                setDiscountValue('');
+                setDiscountComment('');
+              }}
+            >
+              Retirer la remise
+            </button>
+          </fieldset>
+        ) : (
+          <button
+            type="button"
+            className="text-sm font-medium text-pharvo-700 underline"
+            onClick={() => setDiscountOpen(true)}
+          >
+            Accorder une remise
+          </button>
+        ))}
 
       <div className="flex flex-wrap gap-2">
         {methods.map((m) => (
@@ -510,7 +683,7 @@ function Payment({
         </Button>
         <Button
           className="px-8 py-3 text-lg"
-          disabled={busy || check.problems.length > 0}
+          disabled={busy || check.problems.length > 0 || (discountOpen && !!discountProblem)}
           onClick={() => void submit()}
         >
           {busy ? 'Enregistrement…' : 'Valider la vente'}
@@ -532,7 +705,9 @@ function Payment({
             void submit(
               approval === 'rx'
                 ? { prescription: { reference, approver } }
-                : { creditApprover: approver },
+                : approval === 'discount'
+                  ? { discountApprover: approver }
+                  : { creditApprover: approver },
             );
           }}
         />
@@ -549,7 +724,7 @@ function PharmacistApproval({
   onCancel,
   onSubmit,
 }: {
-  kind: 'rx' | 'credit';
+  kind: 'rx' | 'credit' | 'discount';
   customerName: string;
   busy: boolean;
   error: string | null;
@@ -579,7 +754,9 @@ function PharmacistApproval({
         <p className="text-sm text-slate-600">
           {kind === 'rx'
             ? 'Le panier contient un médicament sur ordonnance. Un pharmacien habilité vérifie l’ordonnance et saisit ses identifiants. Son nom figurera sur la vente.'
-            : `Le crédit dépasse le plafond de ${customerName}. Un pharmacien habilité accepte ce dépassement en saisissant ses identifiants. Son nom figurera sur la vente.`}
+            : kind === 'discount'
+              ? 'La remise dépasse le seuil de l’officine. Une autre personne habilitée l’accepte en saisissant ses identifiants. Son nom figurera sur la vente.'
+              : `Le crédit dépasse le plafond de ${customerName}. Un pharmacien habilité accepte ce dépassement en saisissant ses identifiants. Son nom figurera sur la vente.`}
         </p>
         {kind === 'rx' && (
           <label className="block text-sm font-medium">
@@ -618,7 +795,11 @@ function PharmacistApproval({
             Annuler
           </Button>
           <Button type="submit" disabled={busy || !login || !secret}>
-            {kind === 'rx' ? 'Valider la délivrance' : 'Accepter le crédit'}
+            {kind === 'rx'
+              ? 'Valider la délivrance'
+              : kind === 'discount'
+                ? 'Accepter la remise'
+                : 'Accepter le crédit'}
           </Button>
         </div>
       </form>
@@ -665,6 +846,22 @@ function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
           </div>
         ))}
         <hr className="my-2 border-dashed border-slate-400" />
+        {sale.discount && (
+          <>
+            <div className="flex justify-between">
+              <span>Sous-total</span>
+              <span>{fmt(sale.discount.grossXof)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>
+                Remise
+                {sale.discount.kind === 'percent' ? ` ${sale.discount.value} %` : ''} (
+                {sale.discount.reason})
+              </span>
+              <span>−{fmt(sale.discount.amountXof)}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between font-bold">
           <span>TOTAL</span>
           <span>{fmt(sale.totalXof)}</span>
@@ -692,6 +889,9 @@ function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
         )}
         {sale.customerName && <div className="mt-2">Client : {sale.customerName}</div>}
         {sale.creditApprovedByName && <div>Crédit accepté par {sale.creditApprovedByName}</div>}
+        {sale.discount?.approvedByName && (
+          <div>Remise accordée avec l’accord de {sale.discount.approvedByName}</div>
+        )}
         {sale.prescriptionValidatedByName && (
           <div className="mt-2">
             Délivrance sur ordonnance validée par {sale.prescriptionValidatedByName}

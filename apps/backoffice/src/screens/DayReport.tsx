@@ -61,6 +61,8 @@ interface DayReport {
     byMethod: Record<PaymentMethod, number>;
     pendingCount: number;
   };
+  /** Remises exceptionnelles accordées (ADR-0019) ; les ventes en sont déjà nettes. */
+  discounts?: { count: number; totalXof: number };
   netSalesXof?: number;
   sessions: ReportSession[];
   handovers: Handover[];
@@ -127,6 +129,11 @@ export function DayReportScreen() {
                 {formatXof(r.sales.totalXof)}
               </div>
               <div className="text-sm text-slate-500">{r.sales.count} ticket(s)</div>
+              {r.discounts && r.discounts.count > 0 && (
+                <div className="text-sm text-slate-500" aria-label="Remises accordées">
+                  Remises déduites : {formatXof(r.discounts.totalXof)} ({r.discounts.count})
+                </div>
+              )}
             </Card>
             {r.reversals && r.netSalesXof !== undefined && (
               <Card className="p-4">

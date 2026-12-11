@@ -1,4 +1,5 @@
 import {
+  discountedRefund,
   OTHER_REASON,
   PAYMENT_METHOD_LABELS,
   REFUND_ORDER,
@@ -23,6 +24,10 @@ interface Reversible {
   deadline: string;
   expired: boolean;
   reasons: string[];
+  /** Ticket remisé (ADR-0019) : le montant rendu est calculé au prorata du net payé. */
+  grossXof?: number;
+  netXof?: number;
+  refundableXof?: number;
   lines: {
     lineNo: number;
     productName: string;
@@ -80,10 +85,27 @@ export function ReversalDialog({ onClose, onDone }: { onClose: () => void; onDon
     info?.lines
       .map((l) => ({ line: l, n: Number(qty[l.lineNo] ?? 0) }))
       .filter((x) => Number.isSafeInteger(x.n) && x.n > 0) ?? [];
-  const amount =
+  const grossChosen =
     kind === 'cancel'
       ? (info?.lines.reduce((s, l) => s + l.quantity * l.unitPriceXof, 0) ?? 0)
       : chosen.reduce((s, x) => s + x.n * x.line.unitPriceXof, 0);
+  const completes =
+    kind === 'cancel' ||
+    (info?.lines.every(
+      (l) =>
+        l.reversedQuantity + (chosen.find((x) => x.line.lineNo === l.lineNo)?.n ?? 0) ===
+        l.quantity,
+    ) ??
+      false);
+  const amount =
+    info && info.grossXof !== undefined && info.netXof !== undefined && grossChosen > 0
+      ? discountedRefund(
+          grossChosen,
+          { grossXof: info.grossXof, netXof: info.netXof },
+          info.refundableXof ?? info.netXof,
+          completes,
+        )
+      : grossChosen;
   const tooMany = chosen.some((x) => x.n > left(x.line));
   const needsComment = reason === OTHER_REASON && !comment.trim();
 

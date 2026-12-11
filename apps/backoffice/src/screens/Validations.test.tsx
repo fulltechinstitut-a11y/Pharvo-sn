@@ -23,6 +23,31 @@ const REQUEST: ReversalRequest = {
   decisionComment: null,
 };
 
+const PRICING = {
+  discountAboveXof: 1_000,
+  discountAbovePct: 10,
+  discountReasons: ['Client fidèle', 'Autre'],
+  priceChangeAbovePct: 10,
+};
+
+const PRICE = {
+  id: 'p1',
+  status: 'pending',
+  productId: 'prod',
+  productName: 'Paracétamol 500 mg',
+  oldPriceXof: 600,
+  newPriceXof: 900,
+  variationPct: 50,
+  reason: 'Hausse fournisseur',
+  requestedById: 'awa',
+  requestedByName: 'Awa Diop',
+  deviceName: 'Back-office',
+  requestedAt: '2026-12-11T10:00:00.000Z',
+  decidedByName: null,
+  decidedAt: null,
+  decisionComment: null,
+};
+
 const SETTINGS = { windowDays: 7, secondApprovalAboveXof: 10_000, reasons: ['Erreur', 'Autre'] };
 
 function setup(userId: string, grants: { module: string; action: string }[], isOwner = false) {
@@ -37,6 +62,8 @@ function setup(userId: string, grants: { module: string; action: string }[], isO
       });
       if (init?.method === 'POST') return new Response('{}', { status: 201 });
       if (url.includes('/reversals/settings')) return new Response(JSON.stringify(SETTINGS));
+      if (url.includes('/pricing/settings')) return new Response(JSON.stringify(PRICING));
+      if (url.includes('/pricing/price-changes')) return new Response(JSON.stringify([PRICE]));
       return new Response(JSON.stringify([REQUEST]));
     }),
   );
@@ -119,6 +146,48 @@ describe('validations en attente', () => {
         calls.find((c) => c.url.endsWith('/reversals/settings') && c.method === 'POST'),
       ).toMatchObject({
         body: { windowDays: 3, secondApprovalAboveXof: 10_000, reasons: ['Erreur', 'Autre'] },
+      }),
+    );
+  });
+
+  it('montre un changement de prix en attente et laisse un autre validateur le valider', async () => {
+    const calls = setup('fatou', [{ module: 'discount_price', action: 'validate' }]);
+    expect(await screen.findByText('Prix · Paracétamol 500 mg')).toBeTruthy();
+    expect(screen.getByText('(+50 %)')).toBeTruthy();
+    expect(screen.queryByText('Annulations et retours')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
+    const dialog = await screen.findByRole('dialog', { hidden: true });
+    fireEvent.click(
+      Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Valider')!,
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+        url: '/api/pricing/price-changes/p1/decision',
+        body: { decision: 'approve' },
+      }),
+    );
+  });
+
+  it('le titulaire règle les seuils de remise et de prix', async () => {
+    const calls = setup('owner', [], true);
+    const pct = await screen.findByLabelText(
+      'Prix : seconde validation au-delà de (% de variation)',
+    );
+    await waitFor(() => expect((pct as HTMLInputElement).value).toBe('10'));
+    fireEvent.change(pct, { target: { value: '15' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Enregistrer les règles des remises et des prix' }),
+    );
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.url.endsWith('/pricing/settings') && c.method === 'POST'),
+      ).toMatchObject({
+        body: {
+          discountAboveXof: 1_000,
+          discountAbovePct: 10,
+          priceChangeAbovePct: 15,
+          discountReasons: ['Client fidèle', 'Autre'],
+        },
       }),
     );
   });

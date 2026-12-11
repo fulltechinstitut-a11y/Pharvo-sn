@@ -549,6 +549,7 @@ export function Home({
   const canCredit = has('customers', 'create');
   const canHandover = has('handover', 'create');
   const canReverse = has('cancellation', 'cancel');
+  const canDiscount = has('discount_price', 'cancel') || has('discount_price', 'validate');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -588,7 +589,12 @@ export function Home({
     main = <OpenCashSession onOpened={setSession} />;
   } else {
     main = (
-      <SaleScreen onSold={reloadSession} onSessionLost={reloadSession} canCredit={canCredit} />
+      <SaleScreen
+        onSold={reloadSession}
+        onSessionLost={reloadSession}
+        canCredit={canCredit}
+        canDiscount={canDiscount}
+      />
     );
   }
 

@@ -9,6 +9,7 @@ import { JournalModule } from './journal/journal.module';
 import { ReceptionModule } from './reception/reception.module';
 import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
+import { PricingModule } from './pricing/pricing.module';
 import { ReversalsModule } from './reversals/reversals.module';
 import { CashModule } from './cash/cash.module';
 import { CustomersModule } from './customers/customers.module';
@@ -24,6 +25,7 @@ import { TenantsModule } from './tenants/tenants.module';
     ReceptionModule,
     SalesModule,
     ReversalsModule,
+    PricingModule,
     CashModule,
     CustomersModule,
     PlatformModule,

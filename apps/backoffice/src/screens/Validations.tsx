@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
+import { PriceChangesSection, PricingSettingsCard } from './Pricing';
 import {
   Badge,
   Button,
@@ -72,9 +73,87 @@ export function refundText(method: PaymentMethod, amountXof: number): string {
  * Validations en attente (S9, ADR-0018) : annulations et retours de vente au-delà du seuil,
  * validés ou refusés par une personne habilitée qui n'est pas le demandeur.
  */
+type Section = 'reversals' | 'prices';
+
 export function ValidationsScreen() {
-  const { me, can } = useSession();
+  const { can } = useSession();
   const [filter, setFilter] = useState<Filter>('pending');
+  const [refresh, setRefresh] = useState(0);
+  const sections: { key: Section; label: string }[] = [
+    ...(can('cancellation', 'validate') ||
+    can('cancellation', 'view') ||
+    can('cancellation', 'cancel')
+      ? [{ key: 'reversals' as const, label: 'Annulations et retours' }]
+      : []),
+    ...(can('discount_price', 'validate') || can('discount_price', 'view')
+      ? [{ key: 'prices' as const, label: 'Changements de prix' }]
+      : []),
+  ];
+  const [chosen, setChosen] = useState<Section | null>(null);
+  const section = chosen ?? sections[0]?.key ?? null;
+  const mayConfigure = can('settings', 'configure');
+
+  return (
+    <>
+      <PageHeader
+        title="Validations en attente"
+        subtitle="Annulations, retours et changements de prix. Au-delà du seuil, une autre personne habilitée valide ; personne ne valide sa propre demande. Une demande en attente ne compte dans aucun total et l’ancien prix reste appliqué."
+        actions={
+          <Button variant="secondary" onClick={() => setRefresh((n) => n + 1)}>
+            Actualiser
+          </Button>
+        }
+      />
+      {sections.length > 1 && (
+        <div role="tablist" aria-label="Type de demande" className="mb-3 flex flex-wrap gap-2">
+          {sections.map((x) => (
+            <button
+              key={x.key}
+              type="button"
+              role="tab"
+              aria-selected={section === x.key}
+              onClick={() => setChosen(x.key)}
+              className={`rounded-md px-3 py-1.5 text-sm font-medium ring-1 ${
+                section === x.key
+                  ? 'bg-slate-900 text-white ring-slate-900'
+                  : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {section && (
+        <div role="tablist" aria-label="Filtre" className="mb-4 flex flex-wrap gap-2">
+          {FILTERS.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.key}
+              onClick={() => setFilter(f.key)}
+              className={`rounded-full px-3 py-1 text-sm ring-1 ${
+                filter === f.key
+                  ? 'bg-pharvo-700 text-white ring-pharvo-700'
+                  : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {section === 'reversals' && <ReversalsSection key={refresh} filter={filter} />}
+      {section === 'prices' && <PriceChangesSection key={refresh} status={filter} />}
+      {mayConfigure && <ReversalSettingsCard />}
+      {mayConfigure && <PricingSettingsCard />}
+    </>
+  );
+}
+
+function ReversalsSection({ filter }: { filter: Filter }) {
+  const { me, can } = useSession();
   const [deciding, setDeciding] = useState<{
     request: ReversalRequest;
     decision: 'approve' | 'reject';
@@ -84,37 +163,9 @@ export function ValidationsScreen() {
     [filter],
   );
   const mayValidate = can('cancellation', 'validate');
-  const mayConfigure = can('settings', 'configure');
 
   return (
     <>
-      <PageHeader
-        title="Validations en attente"
-        subtitle="Annulations et retours de ticket. Au-delà du seuil, une autre personne habilitée valide ; personne ne valide sa propre demande. Une demande en attente ne compte dans aucun total."
-        actions={
-          <Button variant="secondary" onClick={list.reload}>
-            Actualiser
-          </Button>
-        }
-      />
-      <div role="tablist" aria-label="Filtre" className="mb-4 flex flex-wrap gap-2">
-        {FILTERS.map((f) => (
-          <button
-            key={f.key}
-            type="button"
-            role="tab"
-            aria-selected={filter === f.key}
-            onClick={() => setFilter(f.key)}
-            className={`rounded-full px-3 py-1 text-sm ring-1 ${
-              filter === f.key
-                ? 'bg-pharvo-700 text-white ring-pharvo-700'
-                : 'bg-white text-slate-700 ring-slate-300 hover:bg-slate-50'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
       <ErrorBox error={list.error} />
       {list.data?.length === 0 && (
         <Card className="p-6 text-center text-sm text-slate-500">
@@ -140,7 +191,6 @@ export function ValidationsScreen() {
           );
         })}
       </div>
-      {mayConfigure && <ReversalSettingsCard />}
       {deciding && (
         <DecisionModal
           {...deciding}

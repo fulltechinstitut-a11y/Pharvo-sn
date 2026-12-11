@@ -2,12 +2,14 @@ import { Injectable } from '@nestjs/common';
 import {
   checkPayments,
   dakarToday,
+  discountAmount,
   evaluatePermission,
   exceedsLimit,
   lineTotal,
   pickFefo,
   regulatorySchema,
   saleTotal,
+  type DiscountKind,
   type PaymentMethod,
   type PermissionModule,
   type SaleInput,
@@ -28,6 +30,7 @@ import { AuthService } from '../identity/auth.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
+import { PricingService } from '../pricing/pricing.service';
 
 export interface SaleView {
   id: string;
@@ -46,6 +49,17 @@ export interface SaleView {
   /** Client identifié (vente à crédit ou suivi). */
   customerName: string | null;
   creditApprovedByName: string | null;
+  /** Remise exceptionnelle sur le total (ADR-0019) ; totalXof est le net payé. */
+  discount: {
+    kind: DiscountKind;
+    value: number;
+    grossXof: number;
+    amountXof: number;
+    reason: string;
+    comment: string | null;
+    grantedByName: string;
+    approvedByName: string | null;
+  } | null;
   lines: {
     lineNo: number;
     productId: string;
@@ -75,6 +89,7 @@ export class SalesService {
     private readonly perms: PermissionsService,
     private readonly auth: AuthService,
     private readonly accessLog: AccessLogService,
+    private readonly pricing: PricingService,
   ) {}
 
   async create(auth: AuthContext, input: SaleInput): Promise<SaleView> {
@@ -129,7 +144,70 @@ export class SalesService {
         const needsPrescription = (id: string) =>
           regulatorySchema.safeParse(byId.get(id)!.regulatory).data?.prescriptionRequired ?? false;
 
-        const total = saleTotal(input.lines);
+        // Remise exceptionnelle (ADR-0019) : motif de la liste, droit dédié, et au-delà du seuil
+        // une autre personne habilitée valide sur place (identifiant + PIN).
+        const gross = saleTotal(input.lines);
+        let discount: { amountXof: number; approvedBy: string | null } | null = null;
+        if (input.discount) {
+          const d = input.discount;
+          const settings = await this.pricing.settingsWith(client);
+          if (!settings.discountReasons.includes(d.reason)) {
+            throw new ValidationError('Motif de remise inconnu : choisissez-le dans la liste');
+          }
+          let amountXof: number;
+          try {
+            amountXof = discountAmount(gross, d.kind, d.value);
+          } catch (e) {
+            throw new ValidationError((e as Error).message);
+          }
+          let approvedBy: string | null = null;
+          if (!auth.isOwner) {
+            const opts = {
+              amountXof,
+              defaultSecondApprovalAboveXof: settings.discountAboveXof,
+            };
+            let decision = await this.perms.check(auth, 'discount_price', 'cancel', opts);
+            if (!decision.allowed) {
+              decision = await this.perms.check(auth, 'discount_price', 'validate', opts);
+            }
+            if (!decision.allowed) {
+              await this.accessLog.recordWith(client, auth.tenantId, {
+                event: 'access.denied',
+                userId: auth.userId,
+                deviceId: auth.deviceId,
+                sessionId: auth.sessionId,
+                detail: { module: 'discount_price', reason: decision.reason, amountXof },
+              });
+              return {
+                ok: false,
+                error: new ForbiddenError(
+                  decision.reason === 'amount_exceeded'
+                    ? 'Remise au-delà de ce que votre rôle permet d’accorder'
+                    : 'Vous n’avez pas le droit d’accorder une remise',
+                ),
+              };
+            }
+            const overPct = amountXof * 100 > settings.discountAbovePct * gross;
+            if (decision.requiresSecondApproval || overPct) {
+              const result = await this.approver(client, auth, {
+                module: 'discount_price',
+                approver: d.approver,
+                allowSelf: false,
+                amountXof,
+                missing: new ApprovalRequiredError(
+                  `Remise de ${amountXof} F au-delà du seuil : une autre personne habilitée doit valider`,
+                  'discount_approval_required',
+                ),
+                refusedEvent: 'sale.discount_refused',
+                noPermission: "Ce compte n'est pas habilité à valider cette remise",
+              });
+              if (!result.ok) return result;
+              approvedBy = result.value;
+            }
+          }
+          discount = { amountXof, approvedBy };
+        }
+        const total = gross - (discount?.amountXof ?? 0);
         const pay = checkPayments(total, input.payments, input.cashTenderedXof, input.customerId);
         if (pay.problems.length) throw new ValidationError(pay.problems[0]!);
 
@@ -247,6 +325,17 @@ export class SalesService {
             customerId: input.customerId,
             creditXof: pay.credit,
             creditApprovedBy,
+            discount: input.discount
+              ? {
+                  kind: input.discount.kind,
+                  value: input.discount.value,
+                  grossXof: gross,
+                  amountXof: discount!.amountXof,
+                  reason: input.discount.reason,
+                  comment: input.discount.comment ?? null,
+                  approvedBy: discount!.approvedBy,
+                }
+              : null,
           }),
           id: input.clientSaleId,
           cashSessionId,
@@ -278,6 +367,26 @@ export class SalesService {
             creditApprovedBy,
           ],
         );
+        if (input.discount && discount) {
+          await client.query(
+            `INSERT INTO sale_discounts (sale_id, tenant_id, kind, value, gross_xof, amount_xof,
+               reason, comment, granted_by, approved_by, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            [
+              op.id,
+              auth.tenantId,
+              input.discount.kind,
+              input.discount.value,
+              gross,
+              discount.amountXof,
+              input.discount.reason,
+              input.discount.comment ?? null,
+              auth.userId,
+              discount.approvedBy,
+              now(),
+            ],
+          );
+        }
         for (const [i, line] of input.lines.entries()) {
           await client.query(
             `INSERT INTO sale_lines (tenant_id, sale_id, line_no, product_id, product_name, quantity,
@@ -336,13 +445,21 @@ export class SalesService {
     opts: {
       module: PermissionModule;
       approver: { login: string; secret: string } | null;
+      /** Faux : la validation doit venir d'une autre personne, même si l'auteur est habilité. */
+      allowSelf?: boolean;
+      /** Montant contrôlé contre le plafond du rôle du validateur. */
+      amountXof?: number;
       missing: Error;
       refusedEvent: string;
       noPermission: string;
     },
   ): Promise<Outcome<string>> {
     const at = now();
-    if (await this.canValidate(client, auth, opts.module, auth.userId, auth.isOwner, at)) {
+    const amount = opts.amountXof ?? null;
+    if (
+      opts.allowSelf !== false &&
+      (await this.canValidate(client, auth, opts.module, auth.userId, auth.isOwner, at, amount))
+    ) {
       return { ok: true, value: auth.userId };
     }
     const approver = opts.approver;
@@ -369,7 +486,9 @@ export class SalesService {
     if (check.userId === auth.userId) {
       return refuse('self', 'Le pharmacien qui valide doit être une autre personne');
     }
-    if (!(await this.canValidate(client, auth, opts.module, check.userId, check.isOwner, at))) {
+    if (
+      !(await this.canValidate(client, auth, opts.module, check.userId, check.isOwner, at, amount))
+    ) {
       return refuse('no_permission', opts.noPermission);
     }
     return { ok: true, value: check.userId };
@@ -382,6 +501,7 @@ export class SalesService {
     userId: string,
     isOwner: boolean,
     at: Date,
+    amountXof: number | null = null,
   ): Promise<boolean> {
     if (isOwner) return true;
     const eff = await this.perms.effectiveWith(client, { userId, isOwner }, at);
@@ -389,7 +509,7 @@ export class SalesService {
       now: at,
       deviceId: auth.deviceId,
       activeGroupIds: eff.activeGroups.map((g) => g.id),
-      amountXof: null,
+      amountXof,
     }).allowed;
   }
 
@@ -489,6 +609,40 @@ export class SalesService {
        ORDER BY array_position(ARRAY['cash','wave','orange_money','card','credit'], method)`,
       [ids],
     );
+    const { rows: discounts } = await client.query<{
+      sale_id: string;
+      kind: DiscountKind;
+      value: string;
+      gross_xof: string;
+      amount_xof: string;
+      reason: string;
+      comment: string | null;
+      granted_by_name: string;
+      approved_by_name: string | null;
+    }>(
+      `SELECT sd.sale_id, sd.kind, sd.value, sd.gross_xof, sd.amount_xof, sd.reason, sd.comment,
+              g.full_name AS granted_by_name, a.full_name AS approved_by_name
+       FROM sale_discounts sd
+       JOIN users g ON g.id = sd.granted_by
+       LEFT JOIN users a ON a.id = sd.approved_by
+       WHERE sd.sale_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    const discountOf = (saleId: string): SaleView['discount'] => {
+      const d = discounts.find((x) => x.sale_id === saleId);
+      return d
+        ? {
+            kind: d.kind,
+            value: Number(d.value),
+            grossXof: Number(d.gross_xof),
+            amountXof: Number(d.amount_xof),
+            reason: d.reason,
+            comment: d.comment,
+            grantedByName: d.granted_by_name,
+            approvedByName: d.approved_by_name,
+          }
+        : null;
+    };
     const day = (d: Date | string) =>
       typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10);
     return rows.map((s) => ({
@@ -506,6 +660,7 @@ export class SalesService {
       prescriptionValidatedByName: s.validated_by_name,
       customerName: s.customer_name,
       creditApprovedByName: s.credit_approved_by_name,
+      discount: discountOf(s.id),
       lines: lines
         .filter((l) => l.sale_id === s.id)
         .map((l) => ({

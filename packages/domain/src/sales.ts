@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { saleDiscountInputSchema } from './pricing';
 
 /**
  * Vente au comptoir (PRD D-01, D-02, F-03, F-04 ; sprints S6a, S6b). Une vente est réglée en
@@ -77,6 +78,8 @@ export const saleInputSchema = z
     cashTenderedXof: xof.nullable().default(null),
     /** Client identifié : obligatoire pour une part en crédit. */
     customerId: z.string().uuid().nullable().default(null),
+    /** Remise exceptionnelle sur le total du ticket (ADR-0019). */
+    discount: saleDiscountInputSchema.nullable().default(null),
     /** Co-signature d'un pharmacien quand le crédit dépasse le plafond du client. */
     creditApprover: approverSchema.nullable().default(null),
     prescription: z

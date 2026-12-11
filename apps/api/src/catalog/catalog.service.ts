@@ -15,6 +15,7 @@ import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
+import { PricingService } from '../pricing/pricing.service';
 
 export interface FamilyView {
   id: string;
@@ -184,6 +185,7 @@ export class CatalogService {
   constructor(
     private readonly db: DatabaseService,
     private readonly journal: JournalService,
+    private readonly pricing: PricingService,
   ) {}
 
   // --- Familles ----------------------------------------------------------------------------
@@ -420,7 +422,9 @@ export class CatalogService {
     id: string,
     input: ProductInput,
     reason: string,
-  ): Promise<ProductDetail> {
+  ): Promise<
+    ProductDetail & { pendingPriceChange: { requestId: string; newPriceXof: number } | null }
+  > {
     assertThresholds(input);
     return this.db.withTenant(auth.tenantId, async (client) => {
       const lock = await client.query(
@@ -430,6 +434,26 @@ export class CatalogService {
       if (!lock.rowCount) throw new NotFoundError('Produit introuvable ou archivé');
       const before = await this.getWith(client, id);
       await this.assertFamily(client, input.familyId);
+      // Changement de prix (ADR-0019) : au-delà du seuil de variation, l'ancien prix reste en
+      // vigueur jusqu'à la validation d'une autre personne habilitée.
+      let pendingPriceChange: { requestId: string; newPriceXof: number } | null = null;
+      if (input.salePriceXof !== before.salePriceXof) {
+        const d = await this.pricing.decidePriceChange(
+          client,
+          auth,
+          {
+            id,
+            name: input.name,
+            oldPriceXof: before.salePriceXof,
+            newPriceXof: input.salePriceXof,
+          },
+          reason,
+        );
+        if (!d.apply) {
+          pendingPriceChange = { requestId: d.requestId, newPriceXof: input.salePriceXof };
+          input = { ...input, salePriceXof: before.salePriceXof };
+        }
+      }
       await client.query(
         `UPDATE products SET name = $2, presentation = $3, family_id = $4, sale_price_xof = $5,
            min_stock = $6, max_stock = $7, regulatory = $8, version = version + 1,
@@ -463,24 +487,33 @@ export class CatalogService {
         input.barcodes.filter((c) => !before.barcodes.includes(c)),
       );
       const after = await this.getWith(client, id);
-      await this.journal.appendWith(
-        client,
-        auth.tenantId,
-        governanceOp(
-          auth,
-          after.salePriceXof !== before.salePriceXof
-            ? 'catalog.price_changed'
-            : 'catalog.product_updated',
-          {
-            productId: id,
-            version: after.version,
-            before: snapshot(before),
-            after: snapshot(after),
-          },
-          reason,
-        ),
+      const op = governanceOp(
+        auth,
+        after.salePriceXof !== before.salePriceXof
+          ? 'catalog.price_changed'
+          : 'catalog.product_updated',
+        {
+          productId: id,
+          version: after.version,
+          before: snapshot(before),
+          after: snapshot(after),
+        },
+        reason,
       );
-      return after;
+      await this.journal.appendWith(client, auth.tenantId, op);
+      if (after.salePriceXof !== before.salePriceXof) {
+        await this.pricing.recordPriceChange(client, auth, {
+          opId: op.id,
+          productId: id,
+          oldPriceXof: before.salePriceXof,
+          newPriceXof: after.salePriceXof,
+          reason,
+          requestedBy: auth.userId,
+          validatedBy: null,
+          requestId: null,
+        });
+      }
+      return { ...after, pendingPriceChange };
     });
   }
 

@@ -23,4 +23,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0016](0016-shifts-relais.md)                 | Shifts, heures de relais et journée de caisse                       | proposée                            |
 | [0017](0017-mot-de-passe-provisoire.md)       | Mot de passe provisoire et changement de mot de passe               | proposée                            |
 | [0018](0018-annulations-validations.md)       | Annulations, retours et validations en attente                      | proposée                            |
+| [0019](0019-remises-prix.md)                  | Remises exceptionnelles et changements de prix                      | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |
