@@ -33,7 +33,7 @@ interface Customer {
 
 interface Entry {
   id: string;
-  kind: 'sale' | 'repayment';
+  kind: 'sale' | 'repayment' | 'reversal';
   at: string;
   amountXof: number;
   saleNo: number | null;
@@ -429,9 +429,11 @@ function CustomerAccount({
                     <div className="font-medium">
                       {e.kind === 'sale'
                         ? `Vente n° ${e.saleNo} à crédit`
-                        : `Remboursement ${PAYMENT_METHOD_LABELS[e.method!]}${
-                            e.reference ? ` (${e.reference})` : ''
-                          }`}
+                        : e.kind === 'reversal'
+                          ? `Annulation / retour du ticket n° ${e.saleNo}`
+                          : `Remboursement ${PAYMENT_METHOD_LABELS[e.method!]}${
+                              e.reference ? ` (${e.reference})` : ''
+                            }`}
                     </div>
                     <div className="text-slate-500">
                       {formatDate(e.at)} · {e.byName}

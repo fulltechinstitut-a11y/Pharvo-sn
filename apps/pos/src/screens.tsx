@@ -22,6 +22,7 @@ import { deviceStore } from './device';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
 import { RepaymentDialog } from './Customers';
 import { RelayReminder } from './Relay';
+import { ReversalDialog } from './Reversal';
 import { SaleScreen } from './Sale';
 
 /**
@@ -521,6 +522,7 @@ export function Home({
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState<CashSession | null>(null);
   const [repaying, setRepaying] = useState(false);
+  const [reversing, setReversing] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [handedOver, setHandedOver] = useState<Handover | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -546,6 +548,7 @@ export function Home({
   const canOpenCash = has('cash_session', 'create');
   const canCredit = has('customers', 'create');
   const canHandover = has('handover', 'create');
+  const canReverse = has('cancellation', 'cancel');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -611,6 +614,15 @@ export function Home({
                 Remboursement de crédit
               </Button>
             )}
+            {canReverse && (
+              <Button
+                variant="secondary"
+                className="mt-2 w-full"
+                onClick={() => setReversing(true)}
+              >
+                Annuler / rembourser un ticket
+              </Button>
+            )}
           </div>
         )}
         <div>
@@ -658,6 +670,7 @@ export function Home({
         </p>
       </aside>
       {repaying && <RepaymentDialog onClose={() => setRepaying(false)} onRepaid={reloadSession} />}
+      {reversing && <ReversalDialog onClose={() => setReversing(false)} onDone={reloadSession} />}
       {handingOver && session && (
         <HandoverDialog
           session={session}

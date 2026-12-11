@@ -103,7 +103,7 @@ export class PermissionsService {
     auth: AuthContext,
     module: PermissionModule,
     action: PermissionAction,
-    opts: { amountXof?: number | null } = {},
+    opts: { amountXof?: number | null; defaultSecondApprovalAboveXof?: number } = {},
   ): Promise<PermissionDecision> {
     if (auth.isOwner) return OWNER_DECISION;
     const at = now();
@@ -113,6 +113,7 @@ export class PermissionsService {
       deviceId: auth.deviceId,
       activeGroupIds: eff.activeGroups.map((g) => g.id),
       amountXof: opts.amountXof ?? null,
+      defaultSecondApprovalAboveXof: opts.defaultSecondApprovalAboveXof,
     });
   }
 
@@ -124,7 +125,7 @@ export class PermissionsService {
     auth: AuthContext,
     module: PermissionModule,
     action: PermissionAction,
-    opts: { amountXof?: number | null } = {},
+    opts: { amountXof?: number | null; defaultSecondApprovalAboveXof?: number } = {},
   ): Promise<Allowed> {
     const decision = await this.check(auth, module, action, opts);
     if (decision.allowed) return decision;

@@ -37,7 +37,7 @@ export interface CustomerView {
 
 export interface CreditEntryView {
   id: string;
-  kind: 'sale' | 'repayment';
+  kind: 'sale' | 'repayment' | 'reversal';
   at: string;
   amountXof: number;
   saleNo: number | null;
@@ -156,7 +156,7 @@ export class CustomersService {
       const view = await this.loadOne(client, id);
       const { rows } = await client.query<{
         id: string;
-        kind: 'sale' | 'repayment';
+        kind: 'sale' | 'repayment' | 'reversal';
         created_at: Date;
         amount_xof: string;
         sale_no: string | null;
@@ -376,7 +376,7 @@ export class CustomersService {
     if (debtorIds.length) {
       const { rows: entries } = await client.query<{
         customer_id: string;
-        kind: 'sale' | 'repayment';
+        kind: 'sale' | 'repayment' | 'reversal';
         amount_xof: string;
         created_at: Date;
       }>(

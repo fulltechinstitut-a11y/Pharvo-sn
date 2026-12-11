@@ -84,6 +84,25 @@ describe('evaluatePermission', () => {
     expect(run(60_000)).toEqual({ allowed: false, reason: 'amount_exceeded' });
   });
 
+  it('applique le seuil de l’officine quand le rôle ne fixe pas le sien (ADR-0018)', () => {
+    const own = grant({ module: 'cancellation', action: 'cancel' });
+    const strict = grant({
+      module: 'cancellation',
+      action: 'cancel',
+      limits: { secondApprovalAboveXof: 2_000 },
+    });
+    const run = (g: PermissionGrant, amountXof: number) =>
+      evaluatePermission(
+        [g],
+        'cancellation',
+        'cancel',
+        ctx({ amountXof, defaultSecondApprovalAboveXof: 10_000 }),
+      );
+    expect(run(own, 10_000)).toMatchObject({ requiresSecondApproval: false });
+    expect(run(own, 10_001)).toMatchObject({ requiresSecondApproval: true });
+    expect(run(strict, 5_000)).toMatchObject({ requiresSecondApproval: true });
+  });
+
   it('retient la permission la plus favorable quand plusieurs rôles se cumulent', () => {
     const team = grant({ module: 'users_groups', action: 'view', scope: 'team' });
     const all = grant({ module: 'users_groups', action: 'view', scope: 'all' });
