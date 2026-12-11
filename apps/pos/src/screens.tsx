@@ -24,6 +24,7 @@ import { RepaymentDialog } from './Customers';
 import { RelayReminder } from './Relay';
 import { ReversalDialog } from './Reversal';
 import { SaleScreen } from './Sale';
+import { CashMovementDialog } from './CashMovement';
 
 /**
  * Première ouverture : le titulaire ajoute ce poste de caisse avec SON identifiant, son mot de
@@ -523,6 +524,7 @@ export function Home({
   const [closed, setClosed] = useState<CashSession | null>(null);
   const [repaying, setRepaying] = useState(false);
   const [reversing, setReversing] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [handedOver, setHandedOver] = useState<Handover | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -550,6 +552,7 @@ export function Home({
   const canHandover = has('handover', 'create');
   const canReverse = has('cancellation', 'cancel');
   const canDiscount = has('discount_price', 'cancel') || has('discount_price', 'validate');
+  const canMoveCash = has('cash_movement', 'create');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -629,6 +632,11 @@ export function Home({
                 Annuler / rembourser un ticket
               </Button>
             )}
+            {canMoveCash && (
+              <Button variant="secondary" className="mt-2 w-full" onClick={() => setMoving(true)}>
+                Entrée / sortie de caisse
+              </Button>
+            )}
           </div>
         )}
         <div>
@@ -677,6 +685,13 @@ export function Home({
       </aside>
       {repaying && <RepaymentDialog onClose={() => setRepaying(false)} onRepaid={reloadSession} />}
       {reversing && <ReversalDialog onClose={() => setReversing(false)} onDone={reloadSession} />}
+      {moving && session && (
+        <CashMovementDialog
+          availableXof={session.totals.expectedCashXof}
+          onClose={() => setMoving(false)}
+          onDone={reloadSession}
+        />
+      )}
       {handingOver && session && (
         <HandoverDialog
           session={session}

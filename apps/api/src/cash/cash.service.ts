@@ -4,6 +4,8 @@ import {
   expectedCash,
   POS_LOCK_MINUTES_DEFAULT,
   type CashCount,
+  type CashMovementTotals,
+  emptyCashMovementTotals,
   type CashDrawerStatus,
   type CloseCashSessionInput,
   type OpenCashSessionInput,
@@ -34,6 +36,8 @@ export interface CashTotals {
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
   /** Annulations et retours dont les espèces sont sorties de cette caisse (ADR-0018). */
   refunds: { count: number; cashXof: number };
+  /** Entrées, sorties et dépôts de la session (ADR-0020). */
+  movements: CashMovementTotals;
   /** Fonds théorique espèces, recalculé à chaque lecture. */
   expectedCashXof: number;
 }
@@ -535,6 +539,9 @@ export class CashService {
           cashSalesXof: t.byMethod.cash,
           creditRepaymentsCashXof: t.repayments.byMethod.cash,
           cashRefundsXof: t.refunds.cashXof,
+          authorizedInXof: t.movements.inXof,
+          authorizedOutXof: t.movements.outXof,
+          depositsXof: t.movements.depositsXof,
         });
         const closingExpected =
           r.closing_expected_xof === null ? null : Number(r.closing_expected_xof);
@@ -592,6 +599,7 @@ export class CashService {
         >,
       },
       refunds: { count: 0, cashXof: 0 },
+      movements: emptyCashMovementTotals(),
     });
     const out = new Map(ids.map((id) => [id, empty()]));
     const { rows: sales } = await client.query<{ id: string; n: string; total: string }>(
@@ -643,6 +651,25 @@ export class CashService {
     );
     for (const r of refunded) {
       out.get(r.id)!.refunds = { count: Number(r.n), cashXof: Number(r.amount) };
+    }
+    const { rows: moved } = await client.query<{
+      id: string;
+      kind: 'in' | 'out' | 'deposit';
+      n: string;
+      amount: string;
+    }>(
+      `SELECT cash_session_id AS id, kind, count(*) AS n, sum(amount_xof) AS amount
+       FROM cash_movements WHERE cash_session_id = ANY($1::uuid[])
+       GROUP BY cash_session_id, kind`,
+      [ids],
+    );
+    for (const r of moved) {
+      const m = out.get(r.id)!.movements;
+      m.count += Number(r.n);
+      const amount = Number(r.amount);
+      if (r.kind === 'in') m.inXof = amount;
+      else if (r.kind === 'out') m.outXof = amount;
+      else m.depositsXof = amount;
     }
     return out;
   }

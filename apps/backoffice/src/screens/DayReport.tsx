@@ -63,6 +63,8 @@ interface DayReport {
   };
   /** Remises exceptionnelles accordées (ADR-0019) ; les ventes en sont déjà nettes. */
   discounts?: { count: number; totalXof: number };
+  /** Entrées, sorties et dépôts de caisse (ADR-0020). */
+  cashMovements?: { count: number; inXof: number; outXof: number; depositsXof: number };
   netSalesXof?: number;
   sessions: ReportSession[];
   handovers: Handover[];
@@ -146,6 +148,21 @@ export function DayReportScreen() {
                   {r.reversals.pendingCount
                     ? ` · ${r.reversals.pendingCount} demande(s) en attente, non comptée(s)`
                     : ''}
+                </div>
+              </Card>
+            )}
+            {r.cashMovements && r.cashMovements.count > 0 && (
+              <Card className="p-4">
+                <div className="text-sm text-slate-500">Entrées et sorties de caisse</div>
+                <div className="mt-1 text-2xl font-bold" aria-label="Mouvements de caisse">
+                  {signedXof(
+                    r.cashMovements.inXof - r.cashMovements.outXof - r.cashMovements.depositsXof,
+                  )}
+                </div>
+                <div className="text-sm text-slate-500">
+                  Entrées {formatXof(r.cashMovements.inXof)} · sorties{' '}
+                  {formatXof(r.cashMovements.outXof)} · dépôts{' '}
+                  {formatXof(r.cashMovements.depositsXof)}
                 </div>
               </Card>
             )}

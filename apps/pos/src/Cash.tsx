@@ -36,6 +36,8 @@ export interface CashSession {
     byMethod: Record<PaymentMethod, number>;
     /** Remboursements de crédit client encaissés dans la session. */
     repayments?: { count: number; totalXof: number; byMethod: Record<string, number> };
+    /** Entrées, sorties et dépôts de la session (ADR-0020). */
+    movements?: { count: number; inXof: number; outXof: number; depositsXof: number };
     expectedCashXof: number;
   };
 }
@@ -336,6 +338,24 @@ export function CashSummary({
               {t.repayments.count} remboursement{t.repayments.count > 1 ? 's' : ''} de crédit
             </dt>
             <dd className="text-right font-medium">{fmtXof(t.repayments.totalXof)}</dd>
+          </>
+        )}
+        {t.movements && t.movements.inXof > 0 && (
+          <>
+            <dt className="text-slate-500">Entrées de caisse</dt>
+            <dd className="text-right">+{fmtXof(t.movements.inXof)}</dd>
+          </>
+        )}
+        {t.movements && t.movements.outXof > 0 && (
+          <>
+            <dt className="text-slate-500">Sorties de caisse</dt>
+            <dd className="text-right">−{fmtXof(t.movements.outXof)}</dd>
+          </>
+        )}
+        {t.movements && t.movements.depositsXof > 0 && (
+          <>
+            <dt className="text-slate-500">Dépôts</dt>
+            <dd className="text-right">−{fmtXof(t.movements.depositsXof)}</dd>
           </>
         )}
       </dl>

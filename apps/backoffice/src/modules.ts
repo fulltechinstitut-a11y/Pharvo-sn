@@ -59,6 +59,8 @@ export const MODULES: NavItem[] = [
     screen: 'cash',
     requires: [
       { module: 'cash_session', action: 'view' },
+      { module: 'cash_movement', action: 'view' },
+      { module: 'cash_movement', action: 'validate' },
       { module: 'settings', action: 'configure' },
     ],
   },

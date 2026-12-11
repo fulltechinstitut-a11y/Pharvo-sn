@@ -11,6 +11,8 @@ import {
   type HandoverStatus,
   type PaymentMethod,
   type SettlementMethod,
+  type CashMovementTotals,
+  emptyCashMovementTotals,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { now, PermissionsService } from '../access/permissions.service';
@@ -82,6 +84,8 @@ export interface DayReport {
    * des remises : ce total dit ce qui a été cédé.
    */
   discounts: { count: number; totalXof: number };
+  /** Entrées, sorties et dépôts de caisse de la journée (ADR-0020). */
+  cashMovements: CashMovementTotals;
   netSalesXof: number;
   /** Sessions ouvertes pendant la journée (même partiellement). */
   sessions: (CashSessionView & { endedBy: 'close' | 'handover' | null })[];
@@ -541,6 +545,18 @@ export class HandoverService {
          WHERE s.created_at >= $1 AND s.created_at < $2`,
         [from, to],
       );
+      const movements = emptyCashMovementTotals();
+      const { rows: mv } = await client.query<{ kind: string; n: string; total: string }>(
+        `SELECT kind, count(*) AS n, sum(amount_xof) AS total FROM cash_movements
+         WHERE created_at >= $1 AND created_at < $2 GROUP BY kind`,
+        [from, to],
+      );
+      for (const m of mv) {
+        movements.count += Number(m.n);
+        if (m.kind === 'in') movements.inXof = Number(m.total);
+        else if (m.kind === 'out') movements.outXof = Number(m.total);
+        else movements.depositsXof = Number(m.total);
+      }
 
       const open = await client.query<{ id: string }>(
         `SELECT id FROM cash_sessions WHERE status = 'open'`,
@@ -596,6 +612,7 @@ export class HandoverService {
           pendingCount: Number(pend[0]!.n),
         },
         discounts: { count: Number(disc[0]!.n), totalXof: Number(disc[0]!.total) },
+        cashMovements: movements,
         netSalesXof: Number(s[0]!.total) - reversalsTotal,
         sessions: sessions.map((x) => ({
           ...x,

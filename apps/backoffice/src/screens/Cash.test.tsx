@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../session';
 import { CashScreen } from './Cash';
@@ -55,12 +55,41 @@ const ROUTES: Record<string, unknown> = {
     { id: 'd2', name: 'Caisse 2', status: 'maintenance', openSession: null },
   ],
   '/cash/settings': { lockMinutes: 10 },
+  '/cash/movements?limit=50': [
+    {
+      id: 'm1',
+      drawerName: 'Caisse 1',
+      kind: 'deposit',
+      amountXof: 15_000,
+      reason: 'Dépôt au coffre',
+      comment: null,
+      createdByName: 'Ibou Diallo',
+      approvedByName: 'Awa Diop',
+      deviceName: 'Comptoir',
+      createdAt: '2026-12-09T10:00:00.000Z',
+    },
+  ],
+  '/cash/movements/settings': {
+    outAboveXof: 5_000,
+    reasons: {
+      in: ['Apport de monnaie', 'Autre'],
+      out: ['Petite dépense', 'Autre'],
+      deposit: ['Dépôt au coffre', 'Autre'],
+    },
+  },
 };
 
 function renderAs(isOwner: boolean, permissions: { module: string; action: string }[] = []) {
+  const posts: { url: string; body: unknown }[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => new Response(JSON.stringify(ROUTES[url.replace(/^\/api/, '')]))),
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push({ url, body: JSON.parse(init.body as string) });
+        return new Response(init.body as string);
+      }
+      return new Response(JSON.stringify(ROUTES[url.replace(/^\/api/, '')]));
+    }),
   );
   render(
     <SessionProvider
@@ -84,6 +113,7 @@ function renderAs(isOwner: boolean, permissions: { module: string; action: strin
       <CashScreen />
     </SessionProvider>,
   );
+  return posts;
 }
 
 afterEach(() => {
@@ -110,5 +140,36 @@ describe('écran Caisses et sessions', () => {
     expect(await screen.findByText('Caisse 1 · Ibou Diallo')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ajouter une caisse' })).toBeNull();
     expect(screen.queryByText('Verrouillage des postes de caisse')).toBeNull();
+  });
+
+  it('montre les mouvements de caisse et laisse le titulaire régler le seuil', async () => {
+    const posts = renderAs(true);
+    expect(await screen.findByText('Dépôt au coffre')).toBeTruthy();
+    expect(screen.getByText(/validé par Awa Diop/)).toBeTruthy();
+    expect(screen.getByText(/−15\s000 F/)).toBeTruthy();
+    const above = await screen.findByLabelText(
+      'Sortie ou dépôt : seconde validation au-delà de (F CFA)',
+    );
+    await waitFor(() => expect((above as HTMLInputElement).value).toBe('5000'));
+    fireEvent.change(above, { target: { value: '10000' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Enregistrer les règles des mouvements de caisse' }),
+    );
+    await waitFor(() =>
+      expect(posts.find((p) => p.url === '/api/cash/movements/settings')?.body).toEqual({
+        outAboveXof: 10_000,
+        reasons: {
+          in: ['Apport de monnaie', 'Autre'],
+          out: ['Petite dépense', 'Autre'],
+          deposit: ['Dépôt au coffre', 'Autre'],
+        },
+      }),
+    );
+  });
+
+  it('un validateur des mouvements voit la liste sans les réglages', async () => {
+    renderAs(false, [{ module: 'cash_movement', action: 'validate' }]);
+    expect(await screen.findByText('Dépôt au coffre')).toBeTruthy();
+    expect(screen.queryByText('Règles des entrées et sorties de caisse')).toBeNull();
   });
 });
