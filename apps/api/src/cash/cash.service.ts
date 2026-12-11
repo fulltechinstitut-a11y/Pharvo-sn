@@ -15,6 +15,7 @@ import { ConflictError, NotFoundError } from '../common/errors';
 import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
+import { openAnomalyIfNeeded } from './anomaly.service';
 import { JournalService } from '../journal/journal.service';
 
 export interface CashTotals {
@@ -331,14 +332,14 @@ export class CashService {
   /**
    * Fermeture par la personne responsable, sur le poste où la session a été ouverte : elle
    * déclare les espèces comptées ; l'écart avec le fonds théorique est enregistré.
-   * La passation à deux personnes (sortant / entrant) arrive au sprint S8.
+   * Un écart ouvre une anomalie de caisse, suivie jusqu'à sa conclusion (ADR-0014).
    */
   async close(auth: AuthContext, input: CloseCashSessionInput): Promise<CashSessionView> {
     const id = await this.db.withTenant(auth.tenantId, async (client) => {
       await lockCash(client, auth.tenantId);
       // Verrou de la ligne : une vente en cours sur cette session se termine avant la fermeture.
-      const { rows } = await client.query<{ id: string; device_id: string }>(
-        `SELECT id, device_id FROM cash_sessions
+      const { rows } = await client.query<{ id: string; device_id: string; drawer_id: string }>(
+        `SELECT id, device_id, drawer_id FROM cash_sessions
          WHERE user_id = $1 AND status = 'open' FOR UPDATE`,
         [auth.userId],
       );
@@ -378,6 +379,18 @@ export class CashService {
           input.note,
         ],
       );
+      // Écart : une anomalie s'ouvre, au nom de la personne qui ferme (ADR-0014).
+      await openAnomalyIfNeeded(client, {
+        operationId: op.id,
+        tenantId: auth.tenantId,
+        cashSessionId: session.id,
+        drawerId: session.drawer_id,
+        responsibleUserId: auth.userId,
+        expectedXof: expected,
+        countedXof: input.countedXof,
+        gapXof: gap,
+        note: input.note,
+      });
       return session.id;
     });
     return (await this.get(auth, id))!;

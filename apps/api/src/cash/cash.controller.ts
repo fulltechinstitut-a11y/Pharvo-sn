@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import {
+  anomalyNoteSchema,
   cashDrawerInputSchema,
   cashDrawerStatusSchema,
   closeCashSessionSchema,
@@ -15,6 +16,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from '../common/errors
 import { parseBody } from '../common/validation';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
+import { AnomalyService } from './anomaly.service';
 import { CashService } from './cash.service';
 import { HandoverService } from './handover.service';
 
@@ -31,6 +33,7 @@ export class CashController {
     private readonly cash: CashService,
     private readonly handovers: HandoverService,
     private readonly perms: PermissionsService,
+    private readonly anomalies: AnomalyService,
   ) {}
 
   @Get('settings')
@@ -126,6 +129,65 @@ export class CashController {
     const d = day ? day : dakarToday();
     if (!dayInputSchema.safeParse(d).success) throw new ValidationError('Date attendue AAAA-MM-JJ');
     return this.handovers.dayReport(auth, d);
+  }
+
+  /**
+   * Anomalies de caisse (ADR-0014). Toutes : cash_session:view (portée « all » ou « team ») ou
+   * cash_session:validate. Sinon, avec cash_session:create : celles qui vous concernent.
+   */
+  @Get('anomalies')
+  async listAnomalies(
+    @CurrentAuth() auth: AuthContext,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const onlyMine = await this.anomalyScopeIsOwn(auth);
+    if (status !== undefined && status !== '' && status !== 'open' && status !== 'resolved') {
+      throw new ValidationError('Statut inconnu');
+    }
+    const n = limit === undefined || limit === '' ? 50 : Number(limit);
+    if (!Number.isSafeInteger(n) || n < 1) throw new ValidationError('Pagination invalide');
+    return this.anomalies.list(auth, {
+      status: status === 'open' || status === 'resolved' ? status : undefined,
+      onlyMine,
+      limit: Math.min(n, 200),
+    });
+  }
+
+  /** Justification par la personne responsable de la session. */
+  @Post('anomalies/:id/justify')
+  async justifyAnomaly(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    if (!uuid.safeParse(id).success) throw new NotFoundError('Anomalie introuvable');
+    return this.anomalies.justify(auth, id, parseBody(anomalyNoteSchema, body).note);
+  }
+
+  /** Conclusion par une personne habilitée, non concernée (le titulaire peut toujours). */
+  @Post('anomalies/:id/resolve')
+  async resolveAnomaly(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.perms.require(auth, 'cash_session', 'validate');
+    if (!uuid.safeParse(id).success) throw new NotFoundError('Anomalie introuvable');
+    return this.anomalies.resolve(auth, id, parseBody(anomalyNoteSchema, body).note, true);
+  }
+
+  private async anomalyScopeIsOwn(auth: AuthContext): Promise<boolean> {
+    const validate = await this.perms.check(auth, 'cash_session', 'validate');
+    if (validate.allowed) return false;
+    const view = await this.perms.check(auth, 'cash_session', 'view');
+    if (view.allowed && view.scope !== 'own') return false;
+    await this.perms.requireAny(auth, [
+      { module: 'cash_session', action: 'view' },
+      { module: 'cash_session', action: 'create' },
+    ]);
+    return true;
   }
 
   @Get('sessions')

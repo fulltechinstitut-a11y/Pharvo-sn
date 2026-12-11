@@ -87,7 +87,7 @@ export const PLANS: Plan[] = [
     features: [
       ok('Sessions de caisse successives sans remise à zéro'),
       ok('Passations avec montants attendus et comptés'),
-      soon('Suivi renforcé des anomalies'),
+      ok('Suivi des écarts de caisse jusqu’à leur clôture'),
       soon('Contrôle des opérations sensibles'),
       soon('Tableaux de bord avancés'),
       soon('Performances par équipe et par poste'),

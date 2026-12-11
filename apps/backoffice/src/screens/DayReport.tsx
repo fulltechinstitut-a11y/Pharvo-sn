@@ -43,6 +43,7 @@ interface DayReport {
   handovers: Handover[];
   gaps: { count: number; totalXof: number; shortXof: number; overXof: number };
   openNow: { count: number; expectedCashXof: number };
+  openAnomalies: { count: number; gapXof: number };
 }
 
 const ENDED: Record<'close' | 'handover', string> = {
@@ -117,6 +118,12 @@ export function DayReportScreen() {
               </div>
             </Card>
           </div>
+          {r.openAnomalies.count > 0 && (
+            <p className="text-sm text-amber-900" role="status">
+              {r.openAnomalies.count} écart(s) de caisse à traiter, toutes dates confondues (
+              {signedXof(r.openAnomalies.gapXof)}) : voir « Écarts de caisse ».
+            </p>
+          )}
 
           <section>
             <h2 className="mb-3 font-semibold">Encaissements par moyen de paiement</h2>
