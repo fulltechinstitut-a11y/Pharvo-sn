@@ -50,6 +50,7 @@ const REPORT = {
   handovers: [HANDOVER],
   gaps: { count: 1, totalXof: -200, shortXof: 200, overXof: 0 },
   openNow: { count: 1, expectedCashXof: 10_500 },
+  openAnomalies: { count: 2, gapXof: -200 },
 };
 
 afterEach(() => {
@@ -78,6 +79,7 @@ describe('journée de caisse', () => {
     );
     expect(screen.getByText('Passée')).toBeTruthy();
     expect(screen.getByText('Caisse 1 : Moussa Ba → Mame Faye')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toContain('2 écart(s) de caisse à traiter');
     expect(screen.getByText('Acceptée avec réserve')).toBeTruthy();
     expect(screen.getByText(/Billet de 500 manquant/)).toBeTruthy();
 

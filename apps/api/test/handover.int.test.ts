@@ -301,6 +301,7 @@ describe.skipIf(!hasDb)('passation de caisse (PostgreSQL)', () => {
       handovers: unknown[];
       gaps: { count: number; shortXof: number };
       openNow: { count: number; expectedCashXof: number };
+      openAnomalies: { count: number; gapXof: number };
     };
     expect(rep.sales).toMatchObject({ count: 2, totalXof: 1800 });
     expect(rep.sales.byMethod.cash).toBe(1800);
@@ -315,5 +316,87 @@ describe.skipIf(!hasDb)('passation de caisse (PostgreSQL)', () => {
     );
     expect(rep.gaps).toMatchObject({ count: 1, shortXof: 200 });
     expect(rep.openNow).toEqual({ count: 2, expectedCashXof: 11_100 + 10_000 });
+    expect(rep.openAnomalies).toEqual({ count: 2, gapXof: -200 });
+  });
+
+  interface Anomaly {
+    id: string;
+    status: string;
+    reason: string;
+    responsibleUserName: string;
+    incomingUserName: string | null;
+    gapXof: number;
+    reserved: boolean;
+    initialNote: string | null;
+    events: { kind: string; note: string; userName: string }[];
+  }
+  const anomalies = async (token: string, query = '') =>
+    (await call('GET', `/cash/anomalies${query}`, undefined, token)) as Res & {
+      body: Anomaly[];
+    };
+
+  it('ouvre une anomalie pour l’écart du sortant et pour la réserve de l’entrant', async () => {
+    const all = await anomalies(owner);
+    expect(all.status).toBe(200);
+    expect(
+      all.body.map((a) => [a.reason, a.responsibleUserName, a.incomingUserName, a.status]),
+    ).toEqual([
+      ['Réserve de l’entrant', 'Mame Faye', 'Moussa Ba', 'open'],
+      ['Manque en caisse', 'Moussa Ba', 'Mame Faye', 'open'],
+    ]);
+    expect(all.body[0]!.initialNote).toBe('Il manque un billet de 500');
+    // Un caissier voit celles qui le concernent ; un pharmacien voit tout.
+    expect((await anomalies(moussa)).body).toHaveLength(2);
+    expect((await anomalies(pharmacist)).body).toHaveLength(2);
+  });
+
+  it('fait justifier par le responsable et clore par une personne habilitée', async () => {
+    const gap = (await anomalies(owner)).body.find((a) => a.gapXof === -200)!;
+    const by = (token: string, action: string, note: string) =>
+      call('POST', `/cash/anomalies/${gap.id}/${action}`, { note }, token);
+
+    expect((await by(mame, 'justify', 'Pas moi')).status).toBe(403);
+    expect((await by(moussa, 'justify', 'ok')).status).toBe(400);
+    const j = await by(moussa, 'justify', 'Monnaie rendue en trop à un client');
+    expect(j.status).toBe(201);
+    expect((j.body as unknown as Anomaly).events).toEqual([
+      expect.objectContaining({ kind: 'justification', userName: 'Moussa Ba' }),
+    ]);
+
+    // Le caissier et le pharmacien sans délégation n'ont pas « Session de caisse — Valider ».
+    expect((await by(moussa, 'resolve', 'Je clos moi-même')).status).toBe(403);
+    expect((await by(pharmacist, 'resolve', 'Vu')).status).toBe(403);
+
+    const r = await by(owner, 'resolve', 'Erreur de rendu admise, rappel fait à Moussa');
+    expect(r.status).toBe(201);
+    expect((r.body as unknown as Anomaly).status).toBe('resolved');
+    expect((await by(owner, 'resolve', 'Encore')).status).toBe(409);
+    expect((await by(moussa, 'justify', 'Trop tard')).status).toBe(409);
+
+    expect((await anomalies(owner, '?status=open')).body.map((a) => a.reason)).toEqual([
+      'Réserve de l’entrant',
+    ]);
+    expect((await anomalies(owner, '?status=resolved')).body).toHaveLength(1);
+  });
+
+  it('ouvre une anomalie à la fermeture avec écart, pas sans écart', async () => {
+    const closed = await call(
+      'POST',
+      '/cash/sessions/current/close',
+      { countedXof: 9_500, note: 'Pièces manquantes' },
+      pharmacist,
+    );
+    expect(closed.status).toBe(201);
+    const open = (await anomalies(owner, '?status=open')).body;
+    expect(open.map((a) => [a.reason, a.responsibleUserName, a.incomingUserName])).toContainEqual([
+      'Manque en caisse',
+      'Awa Ndiaye',
+      null,
+    ]);
+    const before = open.length;
+    expect(
+      (await call('POST', '/cash/sessions/current/close', { countedXof: 11_100 }, moussa)).status,
+    ).toBe(201);
+    expect((await anomalies(owner, '?status=open')).body).toHaveLength(before);
   });
 });

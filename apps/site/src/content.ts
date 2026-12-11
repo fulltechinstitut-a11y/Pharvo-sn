@@ -133,7 +133,7 @@ export const PILLARS = [
   {
     eyebrow: 'Responsabilité',
     title: 'Fini les écarts de caisse sans responsable',
-    text: 'Lors d’une relève, la personne sortante compte, l’entrante recompte et confirme, éventuellement avec réserve. Chaque écart est daté, attribué et visible dans le rapport de la journée. Vous saurez qui a encaissé quoi, et quand.',
+    text: 'Lors d’une relève, la personne sortante compte, l’entrante recompte et confirme, éventuellement avec réserve. Chaque écart est daté, attribué, justifié par son responsable et clôturé par une personne habilitée. Vous saurez qui a encaissé quoi, et quand.',
     cta: 'Voir les forfaits',
     href: '#tarifs',
   },
@@ -233,6 +233,6 @@ export const FAQ = [
   },
   {
     q: 'Où en est PHARVO aujourd’hui ?',
-    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes et le rapport de journée sont opérationnels. Le tiers payant, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
+    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes, le suivi des écarts de caisse et le rapport de journée sont opérationnels. Le tiers payant, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
   },
 ];

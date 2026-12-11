@@ -40,6 +40,6 @@ Décisions de la titulaire (2026-12-09) : l'entrant **recompte lui-même** ; la 
 
 - Les rôles existants n'obtiennent pas automatiquement « Passation — créer » : le titulaire
   l'ajoute dans « Rôles et permissions ».
-- Pas encore de suivi d'un écart jusqu'à sa résolution (justification après coup, validation par
-  le titulaire) : prévu avec les anomalies (GARDE).
+- Le suivi d'un écart jusqu'à sa résolution (justification, conclusion par une personne
+  habilitée) fait l'objet de l'ADR-0014.
 - La passation entre deux postes différents n'est pas prévue : on passe la caisse là où elle est.

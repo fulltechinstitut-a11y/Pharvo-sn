@@ -18,4 +18,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0011](0011-caisse-h24.md)                    | Caisse H24 : caisses, sessions de caisse et verrouillage            | proposée                            |
 | [0012](0012-credit-client.md)                 | Crédit client : fiches, plafonds, ventes à crédit et remboursements | proposée                            |
 | [0013](0013-passation-caisse.md)              | Passation de caisse et rapport de journée                           | proposée                            |
+| [0014](0014-anomalies-caisse.md)              | Suivi des écarts de caisse (anomalies)                              | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

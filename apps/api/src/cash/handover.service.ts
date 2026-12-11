@@ -18,6 +18,7 @@ import { AuthService } from '../identity/auth.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
+import { AnomalyService, openAnomalyIfNeeded } from './anomaly.service';
 import { CashService, type CashSessionView } from './cash.service';
 
 export interface HandoverView {
@@ -56,6 +57,8 @@ export interface DayReport {
   /** Écarts des sessions terminées dans la journée. */
   gaps: { count: number; totalXof: number; shortXof: number; overXof: number };
   openNow: { count: number; expectedCashXof: number };
+  /** Anomalies de caisse encore à traiter, toutes dates confondues. */
+  openAnomalies: { count: number; gapXof: number };
 }
 
 const HANDOVER_SELECT = `
@@ -134,6 +137,7 @@ export class HandoverService {
     private readonly perms: PermissionsService,
     private readonly auth: AuthService,
     private readonly accessLog: AccessLogService,
+    private readonly anomalies: AnomalyService,
   ) {}
 
   async handover(
@@ -331,6 +335,28 @@ export class HandoverService {
             at,
           ],
         );
+        // Écart du sortant ou réserve de l'entrant : une anomalie s'ouvre (ADR-0014).
+        await openAnomalyIfNeeded(client, {
+          operationId: handoverOp.id,
+          tenantId: auth.tenantId,
+          cashSessionId: session.id,
+          drawerId: session.drawer_id,
+          responsibleUserId: auth.userId,
+          expectedXof: expected,
+          countedXof: input.outgoing.countedXof,
+          gapXof: result.outgoingGapXof,
+          note:
+            result.status === 'reserved'
+              ? (input.incoming.note ?? input.outgoing.note)
+              : input.outgoing.note,
+          handover: {
+            id: handoverOp.id,
+            incomingUserId: check.userId,
+            reserved: result.status === 'reserved',
+            countDifferenceXof: result.countDifferenceXof,
+          },
+          at,
+        });
         return { ok: true, id: handoverOp.id };
       },
     );
@@ -464,6 +490,7 @@ export class HandoverService {
           count: openViews.length,
           expectedCashXof: openViews.reduce((sum, v) => sum + v.totals.expectedCashXof, 0),
         },
+        openAnomalies: await this.anomalies.countOpenWith(client),
       };
     });
   }
