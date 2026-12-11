@@ -133,7 +133,7 @@ export const PILLARS = [
   {
     eyebrow: 'Responsabilité',
     title: 'Fini les écarts de caisse sans responsable',
-    text: 'Lors d’une relève, la personne sortante compte, l’entrante recompte et confirme, éventuellement avec réserve. Chaque écart est daté, attribué, justifié par son responsable et clôturé par une personne habilitée. Vous saurez qui a encaissé quoi, et quand.',
+    text: 'Lors d’une relève, la personne sortante compte les espèces et rapproche Wave, Orange Money et carte, l’entrante recompte et confirme, éventuellement avec réserve. Chaque écart est daté, attribué, justifié par son responsable et clôturé par une personne habilitée. Vous saurez qui a encaissé quoi, et quand.',
     cta: 'Voir les forfaits',
     href: '#tarifs',
   },

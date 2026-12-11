@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   cashGap,
   closeCashSessionSchema,
+  electronicGaps,
+  expectedElectronic,
+  nonZeroGaps,
   countTotal,
   expectedCash,
   openCashSessionSchema,
@@ -83,5 +86,32 @@ describe('réglages du poste', () => {
     expect(posSettingsSchema.safeParse({ lockMinutes: 10 }).success).toBe(true);
     expect(posSettingsSchema.safeParse({ lockMinutes: 0 }).success).toBe(false);
     expect(posSettingsSchema.safeParse({ lockMinutes: 61 }).success).toBe(false);
+  });
+});
+
+describe('rapprochement des paiements électroniques', () => {
+  it('attend ventes + remboursements par moyen, et calcule l’écart', () => {
+    const expected = expectedElectronic(
+      { cash: 5_000, wave: 3_000, card: 1_000 },
+      { wave: 500, orange_money: 2_000 },
+    );
+    expect(expected).toEqual({ wave: 3_500, orange_money: 2_000, card: 1_000 });
+    const gaps = electronicGaps({ wave: 3_000, orange_money: 2_000, card: 1_000 }, expected);
+    expect(gaps).toEqual({ wave: -500, orange_money: 0, card: 0 });
+    expect(nonZeroGaps(gaps)).toEqual({ wave: -500 });
+    expect(nonZeroGaps({ wave: 0, orange_money: 0, card: 0 })).toBeNull();
+  });
+
+  it('accepte la fermeture sans déclaration, ou avec les trois montants', () => {
+    expect(closeCashSessionSchema.parse({ countedXof: 0 }).electronic).toBeNull();
+    expect(
+      closeCashSessionSchema.safeParse({
+        countedXof: 0,
+        electronic: { wave: 1, orange_money: 0, card: 0 },
+      }).success,
+    ).toBe(true);
+    expect(
+      closeCashSessionSchema.safeParse({ countedXof: 0, electronic: { wave: 1 } }).success,
+    ).toBe(false);
   });
 });

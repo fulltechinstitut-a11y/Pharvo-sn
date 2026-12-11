@@ -1,6 +1,9 @@
 import {
   CASH_DENOMINATIONS,
   countTotal,
+  ELECTRONIC_METHODS,
+  type ElectronicAmounts,
+  type ElectronicMethod,
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS,
   type CashCount,
@@ -21,6 +24,12 @@ export interface CashSession {
   closingCountedXof: number | null;
   closingExpectedXof: number | null;
   closingGapXof: number | null;
+  /** Rapprochement des paiements électroniques à la fin de la session (ADR-0015). */
+  closingElectronic?: {
+    declared: ElectronicAmounts;
+    expected: ElectronicAmounts;
+    gaps: ElectronicAmounts;
+  } | null;
   totals: {
     saleCount: number;
     salesTotalXof: number;
@@ -110,6 +119,82 @@ function CashAmount({
         </div>
       )}
     </div>
+  );
+}
+
+type ElectronicInput = Record<ElectronicMethod, string>;
+const EMPTY_ELECTRONIC: ElectronicInput = { wave: '', orange_money: '', card: '' };
+const ELECTRONIC_HINTS: Record<ElectronicMethod, string> = {
+  wave: 'téléphone marchand Wave',
+  orange_money: 'téléphone marchand Orange Money',
+  card: 'relevé du terminal de paiement',
+};
+
+/** Montants électroniques déclarés : vide = 0 ; null si une saisie est invalide. */
+function parseElectronic(v: ElectronicInput): ElectronicAmounts | null {
+  const out = { wave: 0, orange_money: 0, card: 0 };
+  for (const m of ELECTRONIC_METHODS) {
+    if (v[m].trim() === '') continue;
+    const n = toInt(v[m]);
+    if (n === null) return null;
+    out[m] = n;
+  }
+  return out;
+}
+
+/**
+ * Rapprochement des paiements électroniques (ADR-0015) : la personne recopie les totaux de ses
+ * relevés, sans voir le montant attendu. Un écart ouvre une anomalie.
+ */
+function ElectronicFields({
+  value,
+  onChange,
+}: {
+  value: ElectronicInput;
+  onChange: (v: ElectronicInput) => void;
+}) {
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
+      <legend className="px-1 text-sm font-medium text-slate-700">
+        Paiements électroniques encaissés
+      </legend>
+      <p className="text-xs text-slate-500">
+        Recopiez le total de la session vu sur chaque relevé. Laissez vide (0) si vous n’en avez pas
+        encaissé.
+      </p>
+      {ELECTRONIC_METHODS.map((m) => (
+        <label key={m} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span>
+            {PAYMENT_METHOD_LABELS[m]}{' '}
+            <span className="text-xs text-slate-500">({ELECTRONIC_HINTS[m]})</span>
+          </span>
+          <input
+            aria-label={`Total ${PAYMENT_METHOD_LABELS[m]}`}
+            className="w-32 rounded-lg border border-slate-300 px-2 py-1.5 text-right"
+            inputMode="numeric"
+            placeholder="0"
+            value={value[m]}
+            onChange={(e) => onChange({ ...value, [m]: e.target.value })}
+          />
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Écarts électroniques après la fin de session (moyens en écart seulement). */
+function ElectronicGapLines({ gaps }: { gaps: ElectronicAmounts | null | undefined }) {
+  const methods = ELECTRONIC_METHODS.filter((m) => gaps && gaps[m] !== 0);
+  if (!gaps || !methods.length) return null;
+  return (
+    <>
+      {methods.map((m) => (
+        <div key={m} className="contents">
+          <dt className="font-medium">Écart {PAYMENT_METHOD_LABELS[m]}</dt>
+          <dd className="text-right font-bold text-red-700">{signed(gaps[m])}</dd>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -282,18 +367,22 @@ export function CloseCashSession({
   const [total, setTotal] = useState('');
   const [count, setCount] = useState<CashCount | null>(null);
   const [note, setNote] = useState('');
+  const [electronic, setElectronic] = useState<ElectronicInput>(EMPTY_ELECTRONIC);
   const { busy, error, setError, run } = useAction();
   const countedXof = count ? countTotal(count) : toInt(total);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (countedXof === null) return setError('Saisissez le montant compté');
+    const declared = parseElectronic(electronic);
+    if (!declared) return setError('Montant électronique invalide');
     void run(async () =>
       onClosed(
         await post<CashSession>('/cash/sessions/current/close', {
           countedXof,
           count,
           note: note.trim() || null,
+          electronic: declared,
         }),
       ),
     );
@@ -314,8 +403,8 @@ export function CloseCashSession({
           Fermer {session.drawerName}
         </h2>
         <p className="text-sm text-slate-600">
-          Comptez toutes les espèces du tiroir et saisissez le montant. L’écart éventuel avec le
-          montant attendu sera enregistré à votre nom.
+          Comptez toutes les espèces du tiroir et recopiez vos relevés Wave, Orange Money et carte.
+          L’écart éventuel avec le montant attendu sera enregistré à votre nom.
         </p>
         <CashAmount
           label="Espèces comptées (F CFA)"
@@ -326,6 +415,7 @@ export function CloseCashSession({
             setCount(c);
           }}
         />
+        <ElectronicFields value={electronic} onChange={setElectronic} />
         <label className="block">
           <span className="mb-1 block text-sm font-medium text-slate-700">
             Commentaire (facultatif)
@@ -367,6 +457,7 @@ export function ClosedSummary({ session, onDone }: { session: CashSession; onDon
           <dd className={`text-right font-bold ${gap === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
             {gap === 0 ? 'Aucun' : `${gap > 0 ? '+' : '−'} ${fmtXof(Math.abs(gap))}`}
           </dd>
+          <ElectronicGapLines gaps={session.closingElectronic?.gaps} />
         </dl>
         {gap !== 0 && (
           <p className="text-sm text-slate-600">
@@ -394,6 +485,8 @@ export interface Handover {
   outgoingGapXof: number;
   countDifferenceXof: number;
   status: 'accepted' | 'reserved';
+  /** Écarts électroniques du sortant (ajoutés par le poste à partir de la session close). */
+  electronicGaps?: ElectronicAmounts | null;
 }
 
 const signed = (n: number) => (n === 0 ? 'Aucun' : `${n > 0 ? '+' : '−'} ${fmtXof(Math.abs(n))}`);
@@ -423,6 +516,7 @@ export function HandoverDialog({
   const [outTotal, setOutTotal] = useState('');
   const [outCount, setOutCount] = useState<CashCount | null>(null);
   const [outNote, setOutNote] = useState('');
+  const [outElectronic, setOutElectronic] = useState<ElectronicInput>(EMPTY_ELECTRONIC);
   const [login, setLogin] = useState('');
   const [secret, setSecret] = useState('');
   const [inTotal, setInTotal] = useState('');
@@ -438,6 +532,7 @@ export function HandoverDialog({
   const nextStep = (e: FormEvent) => {
     e.preventDefault();
     if (outXof === null) return setError('Saisissez le montant compté');
+    if (!parseElectronic(outElectronic)) return setError('Montant électronique invalide');
     setError(null);
     setStep('incoming');
   };
@@ -453,17 +548,25 @@ export function HandoverDialog({
       return setError(null);
     }
     void run(async () => {
-      const r = await post<{ handover: Handover }>('/cash/sessions/current/handover', {
-        ...ids,
-        outgoing: { countedXof: outXof, count: outCount, note: outNote.trim() || null },
-        incomingUser: { login: login.trim(), secret },
-        incoming: {
-          countedXof: inXof,
-          count: inCount,
-          note: withReserve && reserve.trim() ? reserve.trim() : null,
+      const r = await post<{ handover: Handover; closed: CashSession }>(
+        '/cash/sessions/current/handover',
+        {
+          ...ids,
+          outgoing: {
+            countedXof: outXof,
+            count: outCount,
+            note: outNote.trim() || null,
+            electronic: parseElectronic(outElectronic),
+          },
+          incomingUser: { login: login.trim(), secret },
+          incoming: {
+            countedXof: inXof,
+            count: inCount,
+            note: withReserve && reserve.trim() ? reserve.trim() : null,
+          },
         },
-      });
-      onDone(r.handover);
+      );
+      onDone({ ...r.handover, electronicGaps: r.closed?.closingElectronic?.gaps ?? null });
     });
   };
 
@@ -484,8 +587,9 @@ export function HandoverDialog({
           </h2>
           <p className="text-sm font-medium text-pharvo-700">Étape 1 sur 2 : vous comptez</p>
           <p className="text-sm text-slate-600">
-            Comptez toutes les espèces du tiroir. L’écart éventuel avec le montant attendu sera
-            enregistré à votre nom. La caisse ne sera pas fermée.
+            Comptez toutes les espèces du tiroir et recopiez vos relevés Wave, Orange Money et
+            carte. L’écart éventuel avec le montant attendu sera enregistré à votre nom. La caisse
+            ne sera pas fermée.
           </p>
           <CashAmount
             label="Espèces comptées par vous (F CFA)"
@@ -496,6 +600,7 @@ export function HandoverDialog({
               setOutCount(c);
             }}
           />
+          <ElectronicFields value={outElectronic} onChange={setOutElectronic} />
           <label className="block">
             <span className="mb-1 block text-sm font-medium text-slate-700">
               Consignes ou commentaire (facultatif)
@@ -638,6 +743,7 @@ export function HandoverSummary({ handover, onDone }: { handover: Handover; onDo
           <dd className={`text-right font-bold ${gap === 0 ? 'text-emerald-700' : 'text-red-700'}`}>
             {signed(gap)}
           </dd>
+          <ElectronicGapLines gaps={handover.electronicGaps} />
           <dt className="text-slate-500">Compté par {handover.toUserName}</dt>
           <dd className="text-right">{fmtXof(handover.incomingCountedXof)}</dd>
         </dl>

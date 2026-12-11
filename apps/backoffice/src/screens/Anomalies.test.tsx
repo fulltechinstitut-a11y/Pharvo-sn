@@ -18,6 +18,7 @@ const GAP: Anomaly = {
   gapXof: -200,
   reserved: false,
   countDifferenceXof: 0,
+  electronicGaps: { wave: -1_000 },
   initialNote: null,
   events: [
     {
@@ -81,6 +82,7 @@ describe('écarts de caisse', () => {
     await waitFor(() => expect(screen.getByText('Manque en caisse · Caisse 1')).toBeTruthy());
     expect(calls[0]!.url).toContain('/cash/anomalies?status=open');
     expect(screen.getByText('« Monnaie rendue en trop »')).toBeTruthy();
+    expect(screen.getByText('Écart Wave')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Clôturer' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Justifier' }));
     fireEvent.change(screen.getByLabelText(/Explication/), { target: { value: 'Client pressé' } });

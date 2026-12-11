@@ -1,8 +1,10 @@
 import {
+  ELECTRONIC_METHODS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS,
   SETTLEMENT_METHODS,
   dakarToday,
+  type ElectronicAmounts,
   type PaymentMethod,
   type SettlementMethod,
 } from '@pharvo/domain';
@@ -31,6 +33,7 @@ interface ReportSession {
   closingCountedXof: number | null;
   closingGapXof: number | null;
   endedBy: 'close' | 'handover' | null;
+  closingElectronic?: { declared: ElectronicAmounts; gaps: ElectronicAmounts } | null;
   totals: { saleCount: number; salesTotalXof: number; expectedCashXof: number };
 }
 
@@ -192,6 +195,22 @@ export function DayReportScreen() {
                         </dd>
                       </>
                     )}
+                    {s.closingElectronic &&
+                      ELECTRONIC_METHODS.filter(
+                        (m) => s.closingElectronic!.declared[m] || s.closingElectronic!.gaps[m],
+                      ).map((m) => (
+                        <div key={m} className="contents">
+                          <dt className="text-slate-500">{PAYMENT_METHOD_LABELS[m]} déclaré</dt>
+                          <dd className="text-right">
+                            {formatXof(s.closingElectronic!.declared[m])}
+                            {s.closingElectronic!.gaps[m] !== 0 && (
+                              <span className="ml-1 font-medium text-red-700">
+                                ({signedXof(s.closingElectronic!.gaps[m])})
+                              </span>
+                            )}
+                          </dd>
+                        </div>
+                      ))}
                   </dl>
                 </Card>
               ))}

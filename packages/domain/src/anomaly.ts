@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { ELECTRONIC_METHODS, type ElectronicAmounts } from './cash';
+import { PAYMENT_METHOD_LABELS } from './sales';
 
 /**
  * Anomalies de caisse (S8, PRD C-02 / C-03, ADR-0014).
@@ -29,16 +31,33 @@ const note = z
 export const anomalyNoteSchema = z.object({ note }).strict();
 export type AnomalyNoteInput = z.infer<typeof anomalyNoteSchema>;
 
-/** Une fin de session ouvre-t-elle une anomalie ? Écart non nul, ou réserve de l'entrant. */
-export function opensAnomaly(gapXof: number, reserved: boolean): boolean {
-  return gapXof !== 0 || reserved;
+/**
+ * Une fin de session ouvre-t-elle une anomalie ? Écart d'espèces, réserve de l'entrant, ou écart
+ * sur un paiement électronique (ADR-0015).
+ */
+export function opensAnomaly(
+  gapXof: number,
+  reserved: boolean,
+  electronicGaps: Partial<ElectronicAmounts> | null = null,
+): boolean {
+  return (
+    gapXof !== 0 || reserved || ELECTRONIC_METHODS.some((m) => (electronicGaps?.[m] ?? 0) !== 0)
+  );
 }
 
 /** Libellé court du motif d'ouverture. */
-export function anomalyReason(gapXof: number, reserved: boolean): string {
+export function anomalyReason(
+  gapXof: number,
+  reserved: boolean,
+  electronicGaps: Partial<ElectronicAmounts> | null = null,
+): string {
   const parts: string[] = [];
   if (gapXof < 0) parts.push('Manque en caisse');
   else if (gapXof > 0) parts.push('Excédent en caisse');
+  const methods = ELECTRONIC_METHODS.filter((m) => (electronicGaps?.[m] ?? 0) !== 0);
+  if (methods.length) {
+    parts.push(`écart ${methods.map((m) => PAYMENT_METHOD_LABELS[m]).join(', ')}`);
+  }
   if (reserved) parts.push('réserve de l’entrant');
   const s = parts.join(' et ');
   return s.charAt(0).toUpperCase() + s.slice(1);

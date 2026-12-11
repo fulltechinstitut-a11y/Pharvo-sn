@@ -5,6 +5,7 @@ import {
   opensAnomaly,
   type AnomalyEventKind,
   type AnomalyStatus,
+  type ElectronicAmounts,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { ConflictError, ForbiddenError, NotFoundError } from '../common/errors';
@@ -40,6 +41,8 @@ export interface AnomalyView {
   gapXof: number;
   reserved: boolean;
   countDifferenceXof: number;
+  /** Écarts sur les paiements électroniques (déclaré − attendu), moyens en écart seulement. */
+  electronicGaps: Partial<ElectronicAmounts> | null;
   initialNote: string | null;
   events: AnomalyEventView[];
   resolvedAt: string | null;
@@ -55,6 +58,7 @@ export interface SessionEnd {
   expectedXof: number;
   countedXof: number;
   gapXof: number;
+  electronicGaps?: Partial<ElectronicAmounts> | null;
   note: string | null;
   handover?: {
     id: string;
@@ -71,12 +75,13 @@ export interface SessionEnd {
  */
 export async function openAnomalyIfNeeded(client: PoolClient, end: SessionEnd): Promise<boolean> {
   const reserved = end.handover?.reserved ?? false;
-  if (!opensAnomaly(end.gapXof, reserved)) return false;
+  const electronicGaps = end.electronicGaps ?? null;
+  if (!opensAnomaly(end.gapXof, reserved, electronicGaps)) return false;
   await client.query(
     `INSERT INTO cash_anomalies (id, tenant_id, cash_session_id, handover_id, drawer_id,
        responsible_user_id, incoming_user_id, expected_xof, counted_xof, gap_xof, reserved,
-       count_difference_xof, initial_note, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, coalesce($14, now()))`,
+       count_difference_xof, initial_note, created_at, electronic_gaps)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, coalesce($14, now()), $15)`,
     [
       end.operationId,
       end.tenantId,
@@ -92,6 +97,7 @@ export async function openAnomalyIfNeeded(client: PoolClient, end: SessionEnd): 
       end.handover?.countDifferenceXof ?? 0,
       end.note?.trim() || null,
       end.at ?? null,
+      electronicGaps ? JSON.stringify(electronicGaps) : null,
     ],
   );
   return true;
@@ -112,6 +118,7 @@ interface AnomalyRow {
   gap_xof: string;
   reserved: boolean;
   count_difference_xof: string;
+  electronic_gaps: Partial<ElectronicAmounts> | null;
   initial_note: string | null;
 }
 
@@ -321,7 +328,7 @@ export class AnomalyService {
       return {
         id: r.id,
         status: resolution ? 'resolved' : 'open',
-        reason: anomalyReason(gap, r.reserved),
+        reason: anomalyReason(gap, r.reserved, r.electronic_gaps),
         createdAt: r.created_at.toISOString(),
         cashSessionId: r.cash_session_id,
         handoverId: r.handover_id,
@@ -335,6 +342,7 @@ export class AnomalyService {
         gapXof: gap,
         reserved: r.reserved,
         countDifferenceXof: Number(r.count_difference_xof),
+        electronicGaps: r.electronic_gaps,
         initialNote: r.initial_note,
         events,
         resolvedAt: resolution?.createdAt ?? null,

@@ -3,6 +3,7 @@ import {
   dakarDayBounds,
   evaluatePermission,
   handoverOutcome,
+  nonZeroGaps,
   type CashCount,
   type HandoverInput,
   type HandoverStatus,
@@ -19,7 +20,7 @@ import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
 import { AnomalyService, openAnomalyIfNeeded } from './anomaly.service';
-import { CashService, type CashSessionView } from './cash.service';
+import { CashService, reconcileElectronic, type CashSessionView } from './cash.service';
 
 export interface HandoverView {
   id: string;
@@ -240,6 +241,7 @@ export class HandoverService {
 
         const [view] = await this.cash.load(client, [session.id]);
         const expected = view!.totals.expectedCashXof;
+        const electronic = reconcileElectronic(view!.totals, input.outgoing.electronic);
         const result = handoverOutcome(
           expected,
           input.outgoing.countedXof,
@@ -259,6 +261,7 @@ export class HandoverService {
             outgoingGapXof: result.outgoingGapXof,
             countDifferenceXof: result.countDifferenceXof,
             status: result.status,
+            electronic,
           }),
           id: input.clientHandoverId,
           cashSessionId: session.id,
@@ -268,7 +271,7 @@ export class HandoverService {
         await client.query(
           `UPDATE cash_sessions SET status = 'closed', closed_at = $2, close_operation_id = $3,
              closing_counted_xof = $4, closing_count = $5, closing_expected_xof = $6,
-             closing_note = $7
+             closing_note = $7, closing_electronic = $8, closing_electronic_expected = $9
            WHERE id = $1`,
           [
             session.id,
@@ -278,6 +281,8 @@ export class HandoverService {
             input.outgoing.count ? JSON.stringify(input.outgoing.count) : null,
             expected,
             input.outgoing.note,
+            electronic ? JSON.stringify(electronic.declared) : null,
+            electronic ? JSON.stringify(electronic.expected) : null,
           ],
         );
 
@@ -345,6 +350,7 @@ export class HandoverService {
           expectedXof: expected,
           countedXof: input.outgoing.countedXof,
           gapXof: result.outgoingGapXof,
+          electronicGaps: electronic ? nonZeroGaps(electronic.gaps) : null,
           note:
             result.status === 'reserved'
               ? (input.incoming.note ?? input.outgoing.note)

@@ -10,12 +10,18 @@ describe('anomalies de caisse', () => {
     expect(opensAnomaly(-500, false)).toBe(true);
     expect(opensAnomaly(250, false)).toBe(true);
     expect(opensAnomaly(0, true)).toBe(true);
+    expect(opensAnomaly(0, false, { wave: 0 })).toBe(false);
+    expect(opensAnomaly(0, false, { wave: -1_000 })).toBe(true);
   });
 
   it('nomme le motif', () => {
     expect(anomalyReason(-500, false)).toBe('Manque en caisse');
     expect(anomalyReason(500, true)).toBe('Excédent en caisse et réserve de l’entrant');
     expect(anomalyReason(0, true)).toBe('Réserve de l’entrant');
+    expect(anomalyReason(0, false, { wave: -500, card: 200 })).toBe('Écart Wave, Carte bancaire');
+    expect(anomalyReason(-100, false, { orange_money: 100 })).toBe(
+      'Manque en caisse et écart Orange Money',
+    );
   });
 
   it('exige une explication', () => {

@@ -9,9 +9,14 @@ import {
   type OpenCashSessionInput,
   type PaymentMethod,
   type SettlementMethod,
+  ELECTRONIC_METHODS,
+  electronicGaps,
+  expectedElectronic,
+  nonZeroGaps,
+  type ElectronicAmounts,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
-import { ConflictError, NotFoundError } from '../common/errors';
+import { ConflictError, NotFoundError, ValidationError } from '../common/errors';
 import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
@@ -47,7 +52,33 @@ export interface CashSessionView {
   closingExpectedXof: number | null;
   closingGapXof: number | null;
   closingNote: string | null;
+  /** Rapprochement des paiements électroniques à la fin de la session (ADR-0015). */
+  closingElectronic: {
+    declared: ElectronicAmounts;
+    expected: ElectronicAmounts;
+    gaps: ElectronicAmounts;
+  } | null;
   totals: CashTotals;
+}
+
+/**
+ * Rapprochement des paiements électroniques d'une session qui se termine (ADR-0015).
+ * Sans déclaration, refusé dès qu'un paiement électronique est attendu ; sinon rien à rapprocher.
+ */
+export function reconcileElectronic(
+  totals: CashTotals,
+  declared: ElectronicAmounts | null,
+): { declared: ElectronicAmounts; expected: ElectronicAmounts; gaps: ElectronicAmounts } | null {
+  const expected = expectedElectronic(totals.byMethod, totals.repayments.byMethod);
+  if (!declared) {
+    if (ELECTRONIC_METHODS.some((m) => expected[m] !== 0)) {
+      throw new ValidationError(
+        'Saisissez les totaux Wave, Orange Money et carte vus sur vos relevés',
+      );
+    }
+    return null;
+  }
+  return { declared, expected, gaps: electronicGaps(declared, expected) };
 }
 
 export interface CashDrawerView {
@@ -74,13 +105,16 @@ interface SessionRow {
   closing_count: CashCount | null;
   closing_expected_xof: string | null;
   closing_note: string | null;
+  closing_electronic: ElectronicAmounts | null;
+  closing_electronic_expected: ElectronicAmounts | null;
 }
 
 const SESSION_SELECT = `
   SELECT s.id, s.drawer_id, d.name AS drawer_name, s.user_id, u.full_name AS user_name,
          s.device_id, dv.name AS device_name, s.status, s.opened_at, s.opening_float_xof,
          s.opening_count, s.closed_at, s.closing_counted_xof, s.closing_count,
-         s.closing_expected_xof, s.closing_note
+         s.closing_expected_xof, s.closing_note, s.closing_electronic,
+         s.closing_electronic_expected
   FROM cash_sessions s
   JOIN cash_drawers d ON d.id = s.drawer_id
   JOIN users u ON u.id = s.user_id
@@ -353,6 +387,7 @@ export class CashService {
       const [view] = await this.load(client, [session.id]);
       const expected = view!.totals.expectedCashXof;
       const gap = cashGap(input.countedXof, expected);
+      const electronic = reconcileElectronic(view!.totals, input.electronic);
       const op = {
         ...governanceOp(auth, 'cash.session.close', {
           countedXof: input.countedXof,
@@ -360,6 +395,7 @@ export class CashService {
           gapXof: gap,
           count: input.count,
           note: input.note,
+          electronic,
         }),
         cashSessionId: session.id,
         amountXof: input.countedXof,
@@ -368,7 +404,7 @@ export class CashService {
       await client.query(
         `UPDATE cash_sessions SET status = 'closed', closed_at = now(), close_operation_id = $2,
            closing_counted_xof = $3, closing_count = $4, closing_expected_xof = $5,
-           closing_note = $6
+           closing_note = $6, closing_electronic = $7, closing_electronic_expected = $8
          WHERE id = $1`,
         [
           session.id,
@@ -377,6 +413,8 @@ export class CashService {
           input.count ? JSON.stringify(input.count) : null,
           expected,
           input.note,
+          electronic ? JSON.stringify(electronic.declared) : null,
+          electronic ? JSON.stringify(electronic.expected) : null,
         ],
       );
       // Écart : une anomalie s'ouvre, au nom de la personne qui ferme (ADR-0014).
@@ -389,6 +427,7 @@ export class CashService {
         expectedXof: expected,
         countedXof: input.countedXof,
         gapXof: gap,
+        electronicGaps: electronic ? nonZeroGaps(electronic.gaps) : null,
         note: input.note,
       });
       return session.id;
@@ -472,6 +511,14 @@ export class CashService {
           closingGapXof:
             counted === null || closingExpected === null ? null : cashGap(counted, closingExpected),
           closingNote: r.closing_note,
+          closingElectronic:
+            r.closing_electronic && r.closing_electronic_expected
+              ? {
+                  declared: r.closing_electronic,
+                  expected: r.closing_electronic_expected,
+                  gaps: electronicGaps(r.closing_electronic, r.closing_electronic_expected),
+                }
+              : null,
           totals: { ...t, expectedCashXof: closingExpected ?? expectedNow },
         };
       });
