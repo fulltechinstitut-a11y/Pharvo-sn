@@ -67,6 +67,7 @@ export type AuthState =
   | { status: 'anonymous' }
   | { status: 'mfa_enrollment'; me: Me }
   | { status: 'mfa_verify'; me: Me }
+  | { status: 'password_change'; me: Me }
   | { status: 'ready'; me: Me; permissions: EffectivePermissions };
 
 /** État de connexion : relu au démarrage depuis la session du navigateur. */
@@ -79,6 +80,7 @@ export function useAuth() {
       const me = await get<Me>('/auth/me');
       if (me.isOwner && !me.mfaEnrolled) return setState({ status: 'mfa_enrollment', me });
       if (me.isOwner && !me.mfaVerified) return setState({ status: 'mfa_verify', me });
+      if (me.mustChangePassword) return setState({ status: 'password_change', me });
       const permissions = await get<EffectivePermissions>('/auth/permissions');
       setState({ status: 'ready', me, permissions });
     } catch {

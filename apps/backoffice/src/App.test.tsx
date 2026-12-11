@@ -102,6 +102,49 @@ describe('Back-office App', () => {
     expect(await screen.findByText('Code de vérification')).toBeTruthy();
   });
 
+  it('impose de remplacer le mot de passe provisoire avant d’entrer (ADR-0017)', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    sessionStorage.setItem('pharvo.session', 'jeton');
+    let provisional = true;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/auth/password')) {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          currentPassword: 'Provisoire2026',
+          newPassword: 'MonSecret2026',
+        });
+        provisional = false;
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes('/auth/me'))
+        return new Response(JSON.stringify({ ...cashier, mustChangePassword: provisional }));
+      if (url.includes('/auth/permissions'))
+        return new Response(
+          JSON.stringify({ isOwner: false, roles: [], activeGroups: [], permissions: [] }),
+        );
+      return new Response(JSON.stringify([]));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    expect(await screen.findByText('Choisissez votre mot de passe')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Mot de passe provisoire'), {
+      target: { value: 'Provisoire2026' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Nouveau mot de passe/), {
+      target: { value: 'MonSecret2026' },
+    });
+    fireEvent.change(screen.getByLabelText('Confirmer le nouveau mot de passe'), {
+      target: { value: 'Autre2026xx' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nouveau mot de passe' }));
+    expect(await screen.findByText('Les deux nouveaux mots de passe sont différents')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Confirmer le nouveau mot de passe'), {
+      target: { value: 'MonSecret2026' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le nouveau mot de passe' }));
+    expect(await screen.findByText(/Bienvenue, Moussa Fall/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Changer mon mot de passe' })).toBeTruthy();
+  });
+
   it('n’affiche que les modules permis (B-05)', async () => {
     localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
     sessionStorage.setItem('pharvo.session', 'jeton');

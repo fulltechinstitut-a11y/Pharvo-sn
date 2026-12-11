@@ -21,6 +21,8 @@ export interface Me {
   isOwner: boolean;
   mfaEnrolled: boolean;
   mfaVerified: boolean;
+  /** Mot de passe donné par quelqu'un d'autre : à remplacer avant d'entrer (ADR-0017). */
+  mustChangePassword?: boolean;
 }
 
 export interface EffectivePermissions {

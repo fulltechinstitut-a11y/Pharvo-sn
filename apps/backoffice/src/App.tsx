@@ -9,6 +9,7 @@ import { DayReportScreen } from './screens/DayReport';
 import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
+import { ForcedPasswordChange, PasswordModal } from './screens/Password';
 import { HistoryScreen } from './screens/History';
 import { ReceptionsScreen } from './screens/Receptions';
 import { RolesScreen } from './screens/Roles';
@@ -67,6 +68,14 @@ export function App() {
     return <MfaEnroll me={state.me} onDone={() => void reload()} onLogout={() => void logout()} />;
   if (state.status === 'mfa_verify')
     return <MfaVerify me={state.me} onDone={() => void reload()} onLogout={() => void logout()} />;
+  if (state.status === 'password_change')
+    return (
+      <ForcedPasswordChange
+        me={state.me}
+        onDone={() => void reload()}
+        onLogout={() => void logout()}
+      />
+    );
 
   return (
     <SessionProvider
@@ -92,6 +101,7 @@ function Shell() {
     return visible.some((m) => m.screen === fromHash) ? fromHash : firstScreen;
   });
   const [menuOpen, setMenuOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   useEffect(() => {
     if (screen) window.location.hash = screen;
     setMenuOpen(false);
@@ -194,15 +204,25 @@ function Shell() {
           <div className="font-medium">{me.fullName}</div>
           <div className="text-xs opacity-75">{roleNames}</div>
           <div className="mt-1 text-xs opacity-60">{API_LABEL[api]}</div>
-          <button
-            type="button"
-            onClick={() => void logout()}
-            className="mt-3 text-xs underline opacity-80 hover:opacity-100"
-          >
-            Se déconnecter
-          </button>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => setChangingPassword(true)}
+              className="text-xs underline opacity-80 hover:opacity-100"
+            >
+              Changer mon mot de passe
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="text-xs underline opacity-80 hover:opacity-100"
+            >
+              Se déconnecter
+            </button>
+          </div>
         </div>
       </nav>
+      {changingPassword && <PasswordModal onClose={() => setChangingPassword(false)} />}
       <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
         {Screen ? (
           <Screen />
