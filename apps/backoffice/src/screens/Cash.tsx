@@ -9,6 +9,7 @@ import {
 import { useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
+import { CashMovementSettingsCard, CashMovementsSection } from './CashMovements';
 import { RecentHandovers } from './Handovers';
 import { ShiftsSetting } from './Shifts';
 import {
@@ -45,6 +46,7 @@ interface CashSession {
     salesTotalXof: number;
     byMethod: Record<PaymentMethod, number>;
     repayments?: { count: number; totalXof: number };
+    movements?: { count: number; inXof: number; outXof: number; depositsXof: number };
     expectedCashXof: number;
   };
 }
@@ -73,6 +75,8 @@ export function CashScreen() {
   const { can } = useSession();
   const canView = can('cash_session', 'view');
   const canConfigure = can('settings', 'configure');
+  const canSeeMovements =
+    canView || can('cash_movement', 'view') || can('cash_movement', 'validate');
   const open = useResource(
     () => (canView ? get<CashSession[]>('/cash/sessions?status=open') : Promise.resolve([])),
     [canView],
@@ -151,6 +155,16 @@ export function CashScreen() {
                       </dd>
                     </>
                   )}
+                  {s.totals.movements && s.totals.movements.count > 0 && (
+                    <>
+                      <dt className="text-slate-500">Entrées / sorties / dépôts</dt>
+                      <dd className="text-right">
+                        +{formatXof(s.totals.movements.inXof)} / −
+                        {formatXof(s.totals.movements.outXof)} / −
+                        {formatXof(s.totals.movements.depositsXof)}
+                      </dd>
+                    </>
+                  )}
                 </dl>
               </Card>
             ))}
@@ -201,10 +215,12 @@ export function CashScreen() {
       )}
 
       {canView && <RecentHandovers />}
+      {canSeeMovements && <CashMovementsSection />}
 
       <DrawersSection drawers={drawers} canConfigure={canConfigure} />
       {canConfigure && <LockSetting />}
       {canConfigure && <ShiftsSetting />}
+      {canConfigure && <CashMovementSettingsCard />}
     </>
   );
 }

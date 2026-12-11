@@ -3,6 +3,8 @@ import {
   anomalyNoteSchema,
   cashDrawerInputSchema,
   cashDrawerStatusSchema,
+  cashMovementInputSchema,
+  cashMovementSettingsSchema,
   closeCashSessionSchema,
   dayInputSchema,
   handoverSchema,
@@ -17,6 +19,7 @@ import { parseBody } from '../common/validation';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
 import { AnomalyService } from './anomaly.service';
+import { CashMovementsService } from './cash-movements.service';
 import { CashService } from './cash.service';
 import { HandoverService } from './handover.service';
 
@@ -34,7 +37,69 @@ export class CashController {
     private readonly handovers: HandoverService,
     private readonly perms: PermissionsService,
     private readonly anomalies: AnomalyService,
+    private readonly movements: CashMovementsService,
   ) {}
+
+  /**
+   * Entrées, sorties et dépôts (ADR-0020). Réglages lisibles par qui fait ou valide un mouvement ;
+   * modifiables avec settings:configure.
+   */
+  @Get('movements/settings')
+  async movementSettings(@CurrentAuth() auth: AuthContext) {
+    await this.perms.requireAny(auth, [
+      { module: 'cash_movement', action: 'create' },
+      { module: 'cash_movement', action: 'validate' },
+      { module: 'cash_movement', action: 'view' },
+      { module: 'settings', action: 'configure' },
+    ]);
+    return this.movements.settings(auth);
+  }
+
+  @Post('movements/settings')
+  async updateMovementSettings(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'settings', 'configure');
+    return this.movements.updateSettings(auth, parseBody(cashMovementSettingsSchema, body));
+  }
+
+  /** Mouvement dans ma session ouverte, sur ce poste ; la permission est contrôlée au service. */
+  @Post('movements')
+  async createMovement(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    return this.movements.create(auth, parseBody(cashMovementInputSchema, body));
+  }
+
+  /**
+   * Mouvements : d'une session (sessionId) ou les derniers. cash_movement:view ou
+   * cash_session:view (portée « all » ou « team ») ; sinon, avec cash_movement:create, les siens.
+   */
+  @Get('movements')
+  async listMovements(
+    @CurrentAuth() auth: AuthContext,
+    @Query('sessionId') sessionId?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (sessionId && !uuid.safeParse(sessionId).success) {
+      throw new NotFoundError('Session introuvable');
+    }
+    const n = limit === undefined || limit === '' ? 100 : Number(limit);
+    if (!Number.isSafeInteger(n) || n < 1) throw new ValidationError('Pagination invalide');
+    await this.perms.requireAny(auth, [
+      { module: 'cash_movement', action: 'view' },
+      { module: 'cash_movement', action: 'validate' },
+      { module: 'cash_session', action: 'view' },
+      { module: 'cash_movement', action: 'create' },
+    ]);
+    const sessions = await this.perms.check(auth, 'cash_session', 'view');
+    const all =
+      auth.isOwner ||
+      (await this.perms.check(auth, 'cash_movement', 'view')).allowed ||
+      (await this.perms.check(auth, 'cash_movement', 'validate')).allowed ||
+      (sessions.allowed && sessions.scope !== 'own');
+    return this.movements.list(auth, {
+      sessionId,
+      createdBy: all ? undefined : auth.userId,
+      limit: Math.min(n, 500),
+    });
+  }
 
   @Get('settings')
   settings(@CurrentAuth() auth: AuthContext) {

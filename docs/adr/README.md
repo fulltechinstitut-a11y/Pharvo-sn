@@ -24,4 +24,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0017](0017-mot-de-passe-provisoire.md)       | Mot de passe provisoire et changement de mot de passe               | proposée                            |
 | [0018](0018-annulations-validations.md)       | Annulations, retours et validations en attente                      | proposée                            |
 | [0019](0019-remises-prix.md)                  | Remises exceptionnelles et changements de prix                      | proposée                            |
+| [0020](0020-mouvements-caisse.md)             | Entrées, sorties et dépôts de caisse                                | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |
