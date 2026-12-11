@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { cashGap, closeCashSessionSchema } from './cash';
+import { cashCountDeclarationSchema, cashGap, closeCashSessionSchema } from './cash';
 import { approverSchema } from './sales';
 
 /**
@@ -20,7 +20,8 @@ export const handoverSchema = z
     outgoing: closeCashSessionSchema,
     /** Identifiant et PIN (ou mot de passe) de l'entrant, saisis sur le poste. */
     incomingUser: approverSchema,
-    incoming: closeCashSessionSchema,
+    /** L'entrant ne reprend que les espèces : il ne rapproche pas les paiements électroniques. */
+    incoming: cashCountDeclarationSchema,
   })
   .strict()
   .superRefine((v, ctx) => {

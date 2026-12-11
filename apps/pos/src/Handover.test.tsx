@@ -39,6 +39,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const CLOSED = {
+  closingElectronic: {
+    declared: { wave: 1_000, orange_money: 0, card: 0 },
+    expected: { wave: 1_200, orange_money: 0, card: 0 },
+    gaps: { wave: -200, orange_money: 0, card: 0 },
+  },
+};
+
 describe('passation de caisse au poste', () => {
   it('le sortant compte, l’entrant recompte ; comptes différents = réserve expliquée', async () => {
     const calls: Record<string, unknown>[] = [];
@@ -46,7 +54,9 @@ describe('passation de caisse au poste', () => {
       'fetch',
       vi.fn(async (_url: string, init?: RequestInit) => {
         calls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-        return new Response(JSON.stringify({ handover: RESULT }), { status: 201 });
+        return new Response(JSON.stringify({ handover: RESULT, closed: CLOSED }), {
+          status: 201,
+        });
       }),
     );
     const onDone = vi.fn();
@@ -56,6 +66,7 @@ describe('passation de caisse au poste', () => {
     fireEvent.change(screen.getByLabelText('Espèces comptées par vous (F CFA)'), {
       target: { value: '11000' },
     });
+    fireEvent.change(screen.getByLabelText('Total Wave'), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Suivant : l’entrant' }));
 
     expect(screen.getByText('Étape 2 sur 2 : la personne qui prend la caisse')).toBeTruthy();
@@ -75,9 +86,19 @@ describe('passation de caisse au poste', () => {
       target: { value: 'Billet de 500 manquant' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Valider la passation' }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith(RESULT));
+    await waitFor(() =>
+      expect(onDone).toHaveBeenCalledWith({
+        ...RESULT,
+        electronicGaps: CLOSED.closingElectronic.gaps,
+      }),
+    );
     expect(calls[0]).toMatchObject({
-      outgoing: { countedXof: 11_000, count: null, note: null },
+      outgoing: {
+        countedXof: 11_000,
+        count: null,
+        note: null,
+        electronic: { wave: 1_000, orange_money: 0, card: 0 },
+      },
       incomingUser: { login: 'mame.faye', secret: '5173' },
       incoming: { countedXof: 10_500, count: null, note: 'Billet de 500 manquant' },
     });
@@ -85,7 +106,13 @@ describe('passation de caisse au poste', () => {
 
   it('affiche le résultat et verrouille le poste', () => {
     const onDone = vi.fn();
-    render(<HandoverSummary handover={RESULT} onDone={onDone} />);
+    render(
+      <HandoverSummary
+        handover={{ ...RESULT, electronicGaps: CLOSED.closingElectronic.gaps }}
+        onDone={onDone}
+      />,
+    );
+    expect(screen.getByText('Écart Wave')).toBeTruthy();
     expect(screen.getByText('Caisse 1 passée à Mame Faye')).toBeTruthy();
     expect(screen.getByText(/Acceptée avec réserve/)).toBeTruthy();
     expect(screen.getByText('Écart de Moussa Ba')).toBeTruthy();

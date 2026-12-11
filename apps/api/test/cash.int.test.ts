@@ -351,10 +351,15 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
   });
 
   it("la fermeture enregistre l'écart ; ensuite plus de vente sans nouvelle session", async () => {
+    const counted = { countedXof: 20_500, count: { b10000: 2, p500: 1 }, note: 'Pièce manquante' };
+    // Wave et carte encaissés : la fermeture exige leurs totaux (ADR-0015).
+    const missing = await call('POST', '/cash/sessions/current/close', counted, cashier);
+    expect(missing.status).toBe(400);
+    expect(missing.body.message).toContain('Wave, Orange Money et carte');
     const closed = await call(
       'POST',
       '/cash/sessions/current/close',
-      { countedXof: 20_500, count: { b10000: 2, p500: 1 }, note: 'Pièce manquante' },
+      { ...counted, electronic: { wave: 500, orange_money: 0, card: 1_000 } },
       cashier,
     );
     expect(closed.status).toBe(201);
@@ -363,6 +368,11 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
       closingCountedXof: 20_500,
       closingExpectedXof: 21_000,
       closingGapXof: -500,
+      closingElectronic: {
+        declared: { wave: 500, orange_money: 0, card: 1_000 },
+        expected: { wave: 500, orange_money: 0, card: 1_500 },
+        gaps: { wave: 0, orange_money: 0, card: -500 },
+      },
     });
     expect((await sell(cashier, [{ method: 'cash', amountXof: 1500 }])).body.code).toBe(
       'cash_session_required',

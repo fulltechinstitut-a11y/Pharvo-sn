@@ -1,4 +1,10 @@
-import { ANOMALY_STATUS_LABELS, type AnomalyStatus } from '@pharvo/domain';
+import {
+  ANOMALY_STATUS_LABELS,
+  ELECTRONIC_METHODS,
+  PAYMENT_METHOD_LABELS,
+  type AnomalyStatus,
+  type ElectronicAmounts,
+} from '@pharvo/domain';
 import { useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
@@ -33,6 +39,8 @@ export interface Anomaly {
   gapXof: number;
   reserved: boolean;
   countDifferenceXof: number;
+  /** Écarts Wave / Orange Money / carte (déclaré − attendu), moyens en écart seulement. */
+  electronicGaps?: Partial<ElectronicAmounts> | null;
   initialNote: string | null;
   events: {
     id: string;
@@ -179,6 +187,14 @@ function AnomalyCard({
         <dd className={`text-right font-medium ${a.gapXof ? 'text-red-700' : ''}`}>
           {signedXof(a.gapXof)}
         </dd>
+        {ELECTRONIC_METHODS.filter((m) => (a.electronicGaps?.[m] ?? 0) !== 0).map((m) => (
+          <div key={m} className="contents">
+            <dt className="text-slate-500">Écart {PAYMENT_METHOD_LABELS[m]}</dt>
+            <dd className="text-right font-medium text-red-700">
+              {signedXof(a.electronicGaps![m]!)}
+            </dd>
+          </div>
+        ))}
         {a.countDifferenceXof !== 0 && (
           <>
             <dt className="text-slate-500">Recompte de {a.incomingUserName}</dt>

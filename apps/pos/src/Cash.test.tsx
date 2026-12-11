@@ -127,6 +127,11 @@ describe('suivi et fermeture', () => {
       closingCountedXof: 20_500,
       closingExpectedXof: 21_000,
       closingGapXof: -500,
+      closingElectronic: {
+        declared: { wave: 500, orange_money: 0, card: 1_000 },
+        expected: { wave: 500, orange_money: 0, card: 1_500 },
+        gaps: { wave: 0, orange_money: 0, card: -500 },
+      },
     };
     const calls = mockApi({
       '/cash/sessions/current/close': () => ({ status: 201, body: closed }),
@@ -137,13 +142,21 @@ describe('suivi et fermeture', () => {
     fireEvent.change(screen.getByLabelText('Espèces comptées (F CFA)'), {
       target: { value: '20500' },
     });
+    fireEvent.change(screen.getByLabelText('Total Wave'), { target: { value: '500' } });
+    fireEvent.change(screen.getByLabelText('Total Carte bancaire'), { target: { value: '1000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fermer ma caisse' }));
     await waitFor(() => expect(onClosed).toHaveBeenCalled());
-    expect(calls[0]!.body).toEqual({ countedXof: 20_500, count: null, note: null });
+    expect(calls[0]!.body).toEqual({
+      countedXof: 20_500,
+      count: null,
+      note: null,
+      electronic: { wave: 500, orange_money: 0, card: 1_000 },
+    });
 
     cleanup();
     render(<ClosedSummary session={closed as CashSession} onDone={vi.fn()} />);
-    expect(screen.getByText('− 500 F')).toBeTruthy();
+    expect(screen.getAllByText('− 500 F')).toHaveLength(2);
+    expect(screen.getByText('Écart Carte bancaire')).toBeTruthy();
     expect(screen.getByText(/Il manque de l’argent/)).toBeTruthy();
   });
 });

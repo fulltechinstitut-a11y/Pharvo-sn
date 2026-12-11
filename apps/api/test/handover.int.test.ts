@@ -328,6 +328,7 @@ describe.skipIf(!hasDb)('passation de caisse (PostgreSQL)', () => {
     gapXof: number;
     reserved: boolean;
     initialNote: string | null;
+    electronicGaps: Record<string, number> | null;
     events: { kind: string; note: string; userName: string }[];
   }
   const anomalies = async (token: string, query = '') =>
@@ -398,5 +399,64 @@ describe.skipIf(!hasDb)('passation de caisse (PostgreSQL)', () => {
       (await call('POST', '/cash/sessions/current/close', { countedXof: 11_100 }, moussa)).status,
     ).toBe(201);
     expect((await anomalies(owner, '?status=open')).body).toHaveLength(before);
+  });
+
+  it('fait rapprocher Wave, Orange Money et carte par le sortant, à l’aveugle', async () => {
+    const drawers = (await call('GET', '/cash/drawers', undefined, owner)).body as unknown as {
+      id: string;
+      name: string;
+    }[];
+    expect(
+      (
+        await call(
+          'POST',
+          '/cash/sessions',
+          {
+            clientSessionId: randomUUID(),
+            drawerId: drawers.find((d) => d.name === 'Caisse 1')!.id,
+            floatXof: 5_000,
+          },
+          mame,
+        )
+      ).status,
+    ).toBe(201);
+    const sale = await call(
+      'POST',
+      '/sales',
+      {
+        clientSaleId: randomUUID(),
+        lines: [{ productId: product.id, quantity: 2, unitPriceXof: 600 }],
+        payments: [{ method: 'wave', amountXof: 1_200, reference: 'WV-S8' }],
+      },
+      mame,
+    );
+    expect(sale.status).toBe(201);
+    const counts = {
+      incoming: { countedXof: 5_000 },
+      incomingUser: { login: 'moussa.ba', secret: '4826' },
+    };
+    const missing = await handover(mame, { ...counts, outgoing: { countedXof: 5_000 } });
+    expect(missing.status).toBe(400);
+    expect(missing.body.message).toContain('Wave, Orange Money et carte');
+
+    const r = await handover(mame, {
+      ...counts,
+      outgoing: { countedXof: 5_000, electronic: { wave: 1_000, orange_money: 0, card: 0 } },
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.handover).toMatchObject({ status: 'accepted', outgoingGapXof: 0 });
+    expect((r.body.closed as unknown as { closingElectronic: unknown }).closingElectronic).toEqual({
+      declared: { wave: 1_000, orange_money: 0, card: 0 },
+      expected: { wave: 1_200, orange_money: 0, card: 0 },
+      gaps: { wave: -200, orange_money: 0, card: 0 },
+    });
+    const open = (await anomalies(owner, '?status=open')).body;
+    expect(open[0]).toMatchObject({
+      reason: 'Écart Wave',
+      responsibleUserName: 'Mame Faye',
+      incomingUserName: 'Moussa Ba',
+      gapXof: 0,
+      electronicGaps: { wave: -200 },
+    });
   });
 });

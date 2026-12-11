@@ -87,6 +87,7 @@ export const PLANS: Plan[] = [
     features: [
       ok('Sessions de caisse successives sans remise à zéro'),
       ok('Passations avec montants attendus et comptés'),
+      ok('Rapprochement Wave, Orange Money et carte en fin de session'),
       ok('Suivi des écarts de caisse jusqu’à leur clôture'),
       soon('Contrôle des opérations sensibles'),
       soon('Tableaux de bord avancés'),

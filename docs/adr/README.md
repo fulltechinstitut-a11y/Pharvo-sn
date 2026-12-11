@@ -19,4 +19,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0012](0012-credit-client.md)                 | Crédit client : fiches, plafonds, ventes à crédit et remboursements | proposée                            |
 | [0013](0013-passation-caisse.md)              | Passation de caisse et rapport de journée                           | proposée                            |
 | [0014](0014-anomalies-caisse.md)              | Suivi des écarts de caisse (anomalies)                              | proposée                            |
+| [0015](0015-rapprochement-electronique.md)    | Rapprochement des paiements électroniques en fin de session         | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

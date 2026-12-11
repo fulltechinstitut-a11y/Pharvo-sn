@@ -76,10 +76,61 @@ export const openCashSessionSchema = declared(
 );
 export type OpenCashSessionInput = z.infer<typeof openCashSessionSchema>;
 
+/**
+ * Paiements électroniques à rapprocher (S8, ADR-0015) : ils ne sont pas dans le tiroir. À la
+ * fermeture ou à la passation, la personne responsable saisit, sans voir le montant attendu, le
+ * total vu sur le téléphone marchand (Wave, Orange Money) et sur le relevé du terminal (carte).
+ */
+export const ELECTRONIC_METHODS = ['wave', 'orange_money', 'card'] as const;
+export type ElectronicMethod = (typeof ELECTRONIC_METHODS)[number];
+export type ElectronicAmounts = Record<ElectronicMethod, number>;
+
+export const electronicDeclarationSchema = z
+  .object({ wave: amount, orange_money: amount, card: amount })
+  .strict();
+
+/** Attendu par moyen : ventes encaissées par ce moyen + remboursements de crédit par ce moyen. */
+export function expectedElectronic(
+  sales: Partial<Record<string, number>>,
+  repayments: Partial<Record<string, number>>,
+): ElectronicAmounts {
+  const out = { wave: 0, orange_money: 0, card: 0 };
+  for (const m of ELECTRONIC_METHODS) out[m] = (sales[m] ?? 0) + (repayments[m] ?? 0);
+  return out;
+}
+
+/** Écart par moyen : déclaré − attendu. */
+export function electronicGaps(
+  declared: ElectronicAmounts,
+  expected: ElectronicAmounts,
+): ElectronicAmounts {
+  const out = { wave: 0, orange_money: 0, card: 0 };
+  for (const m of ELECTRONIC_METHODS) out[m] = declared[m] - expected[m];
+  return out;
+}
+
+/** Seulement les moyens en écart, ou null s'il n'y en a aucun. */
+export function nonZeroGaps(gaps: ElectronicAmounts): Partial<ElectronicAmounts> | null {
+  const out: Partial<ElectronicAmounts> = {};
+  for (const m of ELECTRONIC_METHODS) if (gaps[m] !== 0) out[m] = gaps[m];
+  return Object.keys(out).length ? out : null;
+}
+
+/** Comptage des espèces du tiroir (entrant d'une passation : espèces seulement). */
+export const cashCountDeclarationSchema = declared(
+  {
+    countedXof: amount,
+    note: z.string().trim().max(300).nullable().default(null),
+  },
+  'countedXof',
+);
+
+/** Fermeture (ou sortie d'une passation) : espèces comptées et paiements électroniques vus. */
 export const closeCashSessionSchema = declared(
   {
     countedXof: amount,
     note: z.string().trim().max(300).nullable().default(null),
+    electronic: electronicDeclarationSchema.nullable().default(null),
   },
   'countedXof',
 );
