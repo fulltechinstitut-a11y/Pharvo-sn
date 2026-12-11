@@ -3,6 +3,7 @@ import {
   MODULE_LABELS,
   type PermissionAction,
   type PermissionModule,
+  type Shift,
 } from '@pharvo/domain';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, get, post } from './api';
@@ -20,6 +21,7 @@ import {
 import { deviceStore } from './device';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
 import { RepaymentDialog } from './Customers';
+import { RelayReminder } from './Relay';
 import { SaleScreen } from './Sale';
 
 /**
@@ -521,17 +523,20 @@ export function Home({
   const [repaying, setRepaying] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [handedOver, setHandedOver] = useState<Handover | null>(null);
+  const [shifts, setShifts] = useState<Shift[]>([]);
   useIdle(lockMs, onLock);
 
   useEffect(() => {
     void get<EffectivePermissions>('/auth/permissions')
       .then(setPerms)
       .catch(() => setPerms(null));
-    if (lockAfterMs === undefined) {
-      void get<{ lockMinutes: number }>('/cash/settings')
-        .then((s) => setLockMs(s.lockMinutes * 60_000))
-        .catch(() => undefined);
-    }
+    // Délai de verrouillage et shifts (rappel de relève) réglés au back-office.
+    void get<{ lockMinutes: number; shifts?: Shift[] }>('/cash/settings')
+      .then((s) => {
+        if (lockAfterMs === undefined) setLockMs(s.lockMinutes * 60_000);
+        setShifts(Array.isArray(s.shifts) ? s.shifts : []);
+      })
+      .catch(() => undefined);
   }, [lockAfterMs]);
 
   const has = (module: PermissionModule, action: PermissionAction) =>
@@ -586,6 +591,12 @@ export function Home({
 
   return (
     <div className="grid w-full max-w-6xl items-start gap-4 lg:grid-cols-[1fr_18rem] lg:gap-6">
+      {session && !closed && !handedOver && !handingOver && (
+        <RelayReminder
+          shifts={shifts}
+          onHandover={canHandover ? () => setHandingOver(true) : undefined}
+        />
+      )}
       {main}
       <aside className="no-print space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
         {session && !closed && (

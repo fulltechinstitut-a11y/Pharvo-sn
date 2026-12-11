@@ -4,11 +4,11 @@ import {
   cashDrawerInputSchema,
   cashDrawerStatusSchema,
   closeCashSessionSchema,
-  dakarToday,
   dayInputSchema,
   handoverSchema,
   openCashSessionSchema,
   posSettingsSchema,
+  shiftsSettingSchema,
 } from '@pharvo/domain';
 import { z } from 'zod';
 import { PermissionsService } from '../access/permissions.service';
@@ -45,6 +45,13 @@ export class CashController {
   async updateSettings(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     await this.perms.require(auth, 'settings', 'configure');
     return this.cash.updateSettings(auth, parseBody(posSettingsSchema, body).lockMinutes);
+  }
+
+  /** Shifts et heures de relais (ADR-0016) : lus par tout poste via GET /cash/settings. */
+  @Post('settings/shifts')
+  async updateShifts(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'settings', 'configure');
+    return this.cash.updateShifts(auth, parseBody(shiftsSettingSchema, body).shifts);
   }
 
   /** Liste des caisses : pour ouvrir sa session (poste) ou les gérer (back-office). */
@@ -126,9 +133,11 @@ export class CashController {
         'Le rapport de journée couvre toutes les caisses : droit insuffisant',
       );
     }
-    const d = day ? day : dakarToday();
-    if (!dayInputSchema.safeParse(d).success) throw new ValidationError('Date attendue AAAA-MM-JJ');
-    return this.handovers.dayReport(auth, d);
+    if (day && !dayInputSchema.safeParse(day).success) {
+      throw new ValidationError('Date attendue AAAA-MM-JJ');
+    }
+    // Sans date : la journée de caisse en cours (elle suit le premier relais, ADR-0016).
+    return this.handovers.dayReport(auth, day || null);
   }
 
   /**

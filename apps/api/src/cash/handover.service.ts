@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
-  dakarDayBounds,
+  cashDayBounds,
+  cashDayOf,
+  shiftPeriods,
   evaluatePermission,
   handoverOutcome,
   nonZeroGaps,
@@ -47,8 +49,21 @@ export interface HandoverView {
   status: HandoverStatus;
 }
 
+export interface ShiftReport {
+  name: string;
+  groupName: string | null;
+  from: string;
+  to: string;
+  sales: { count: number; totalXof: number };
+  handoverCount: number;
+  /** Écarts d'espèces des sessions terminées pendant le shift. */
+  gaps: { count: number; totalXof: number };
+}
+
 export interface DayReport {
   day: string;
+  /** Journée de caisse : du premier relais au même relais le lendemain (ADR-0016). */
+  period: { from: string; to: string };
   generatedAt: string;
   sales: { count: number; totalXof: number; byMethod: Record<PaymentMethod, number> };
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
@@ -60,6 +75,8 @@ export interface DayReport {
   openNow: { count: number; expectedCashXof: number };
   /** Anomalies de caisse encore à traiter, toutes dates confondues. */
   openAnomalies: { count: number; gapXof: number };
+  /** Découpage par shift (vide si l'officine n'a pas défini de shifts). */
+  shifts: ShiftReport[];
 }
 
 const HANDOVER_SELECT = `
@@ -395,10 +412,15 @@ export class HandoverService {
     return toView(rows[0]);
   }
 
-  /** Rapport d'une journée (heure de Dakar), sans fermer les caisses. */
-  async dayReport(auth: AuthContext, day: string): Promise<DayReport> {
-    const { from, to } = dakarDayBounds(day);
+  /**
+   * Rapport d'une journée de caisse, sans fermer les caisses. La journée suit le premier relais
+   * (ADR-0016) ; sans date, celle en cours.
+   */
+  async dayReport(auth: AuthContext, requestedDay: string | null): Promise<DayReport> {
     return this.db.withTenant(auth.tenantId, async (client) => {
+      const shiftList = await this.cash.shiftsWith(client);
+      const day = requestedDay ?? cashDayOf(now(), shiftList);
+      const { from, to } = cashDayBounds(day, shiftList);
       const byMethod = { cash: 0, wave: 0, orange_money: 0, card: 0, credit: 0 } as Record<
         PaymentMethod,
         number
@@ -481,8 +503,43 @@ export class HandoverService {
         client,
         open.rows.map((r) => r.id),
       );
+      // Découpage par shift : ventes, passations et écarts de chaque période.
+      const groupNames = new Map(
+        (
+          await client.query<{ id: string; name: string }>(
+            `SELECT id, name FROM groups WHERE id = ANY($1::uuid[])`,
+            [shiftList.map((x) => x.groupId).filter(Boolean)],
+          )
+        ).rows.map((g) => [g.id, g.name]),
+      );
+      const shifts: ShiftReport[] = [];
+      for (const p of shiftPeriods(day, shiftList)) {
+        const { rows: ps } = await client.query<{ n: string; total: string }>(
+          `SELECT count(*) AS n, coalesce(sum(total_xof), 0) AS total FROM sales
+           WHERE created_at >= $1 AND created_at < $2`,
+          [p.from, p.to],
+        );
+        const inShift = (iso: string | null) =>
+          iso !== null && new Date(iso) >= p.from && new Date(iso) < p.to;
+        const ended = sessions.filter(
+          (x) => inShift(x.closedAt) && x.closingGapXof !== null && x.closingGapXof !== 0,
+        );
+        shifts.push({
+          name: p.name,
+          groupName: p.groupId ? (groupNames.get(p.groupId) ?? null) : null,
+          from: p.from.toISOString(),
+          to: p.to.toISOString(),
+          sales: { count: Number(ps[0]!.n), totalXof: Number(ps[0]!.total) },
+          handoverCount: handovers.filter((h) => inShift(h.createdAt)).length,
+          gaps: {
+            count: ended.length,
+            totalXof: ended.reduce((sum, x) => sum + x.closingGapXof!, 0),
+          },
+        });
+      }
       return {
         day,
+        period: { from: from.toISOString(), to: to.toISOString() },
         generatedAt: now().toISOString(),
         sales: { count: Number(s[0]!.n), totalXof: Number(s[0]!.total), byMethod },
         repayments: { count: repCount, totalXof: repTotal, byMethod: repaidBy },
@@ -497,6 +554,7 @@ export class HandoverService {
           expectedCashXof: openViews.reduce((sum, v) => sum + v.totals.expectedCashXof, 0),
         },
         openAnomalies: await this.anomalies.countOpenWith(client),
+        shifts,
       };
     });
   }

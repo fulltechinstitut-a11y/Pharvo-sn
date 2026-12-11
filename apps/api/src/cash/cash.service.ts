@@ -14,6 +14,8 @@ import {
   expectedElectronic,
   nonZeroGaps,
   type ElectronicAmounts,
+  shiftsSchema,
+  type Shift,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { ConflictError, NotFoundError, ValidationError } from '../common/errors';
@@ -137,12 +139,54 @@ export class CashService {
 
   // --- Réglages ------------------------------------------------------------------------------
 
-  async settings(auth: AuthContext): Promise<{ lockMinutes: number }> {
+  async settings(auth: AuthContext): Promise<{ lockMinutes: number; shifts: Shift[] }> {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const { rows } = await client.query<{ pos_lock_minutes: number }>(
         `SELECT pos_lock_minutes FROM tenant_settings`,
       );
-      return { lockMinutes: rows[0]?.pos_lock_minutes ?? POS_LOCK_MINUTES_DEFAULT };
+      return {
+        lockMinutes: rows[0]?.pos_lock_minutes ?? POS_LOCK_MINUTES_DEFAULT,
+        shifts: await this.shiftsWith(client),
+      };
+    });
+  }
+
+  /** Shifts de l'officine (ADR-0016) ; une valeur illisible compte comme « aucun shift ». */
+  async shiftsWith(client: PoolClient): Promise<Shift[]> {
+    const { rows } = await client.query<{ shifts: unknown }>(`SELECT shifts FROM tenant_settings`);
+    const parsed = shiftsSchema.safeParse(rows[0]?.shifts ?? []);
+    return parsed.success ? parsed.data : [];
+  }
+
+  /** Remplace les shifts de l'officine ; une équipe rattachée doit exister et être active. */
+  async updateShifts(auth: AuthContext, shifts: Shift[]): Promise<{ shifts: Shift[] }> {
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      await client.query(`SELECT 1 FROM tenant_settings FOR UPDATE`);
+      const before = await this.shiftsWith(client);
+      const groupIds = [...new Set(shifts.map((s) => s.groupId).filter((g): g is string => !!g))];
+      if (groupIds.length) {
+        const { rows } = await client.query<{ id: string }>(
+          `SELECT id FROM groups WHERE id = ANY($1::uuid[]) AND status = 'active'`,
+          [groupIds],
+        );
+        if (rows.length !== groupIds.length) {
+          throw new ValidationError('Équipe introuvable ou archivée');
+        }
+      }
+      if (JSON.stringify(before) === JSON.stringify(shifts)) return { shifts };
+      await this.journal.appendWith(
+        client,
+        auth.tenantId,
+        governanceOp(auth, 'settings.shifts.update', { before, after: shifts }),
+      );
+      await client.query(
+        `INSERT INTO tenant_settings (tenant_id, shifts, updated_by)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id) DO UPDATE
+           SET shifts = EXCLUDED.shifts, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [auth.tenantId, JSON.stringify(shifts), auth.userId],
+      );
+      return { shifts };
     });
   }
 
