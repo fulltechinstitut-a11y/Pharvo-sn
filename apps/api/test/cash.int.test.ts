@@ -195,12 +195,14 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
   it('délai de verrouillage : 10 min par défaut, réglable par le titulaire seul', async () => {
     expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
       lockMinutes: 10,
+      shifts: [],
     });
     expect((await call('POST', '/cash/settings', { lockMinutes: 7 }, cashier)).status).toBe(403);
     expect((await call('POST', '/cash/settings', { lockMinutes: 0 }, owner)).status).toBe(400);
     expect((await call('POST', '/cash/settings', { lockMinutes: 7 }, owner)).status).toBe(201);
     expect((await call('GET', '/cash/settings', undefined, cashier)).body).toEqual({
       lockMinutes: 7,
+      shifts: [],
     });
   });
 

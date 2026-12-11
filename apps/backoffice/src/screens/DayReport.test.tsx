@@ -51,6 +51,27 @@ const REPORT = {
   gaps: { count: 1, totalXof: -200, shortXof: 200, overXof: 0 },
   openNow: { count: 1, expectedCashXof: 10_500 },
   openAnomalies: { count: 2, gapXof: -200 },
+  period: { from: '2026-12-09T08:00:00.000Z', to: '2026-12-10T08:00:00.000Z' },
+  shifts: [
+    {
+      name: 'Matin',
+      groupName: 'Équipe A',
+      from: '2026-12-09T08:00:00.000Z',
+      to: '2026-12-09T16:00:00.000Z',
+      sales: { count: 2, totalXof: 3_000 },
+      handoverCount: 1,
+      gaps: { count: 1, totalXof: -200 },
+    },
+    {
+      name: 'Soir',
+      groupName: null,
+      from: '2026-12-09T16:00:00.000Z',
+      to: '2026-12-10T08:00:00.000Z',
+      sales: { count: 1, totalXof: 1_800 },
+      handoverCount: 0,
+      gaps: { count: 0, totalXof: 0 },
+    },
+  ],
 };
 
 afterEach(() => {
@@ -82,6 +103,12 @@ describe('journée de caisse', () => {
     expect(screen.getByRole('status').textContent).toContain('2 écart(s) de caisse à traiter');
     expect(screen.getByText('Acceptée avec réserve')).toBeTruthy();
     expect(screen.getByText(/Billet de 500 manquant/)).toBeTruthy();
+    // Journée de caisse en cours demandée au serveur, puis découpée par shift.
+    expect(urls[0]!.endsWith('/cash/day-report')).toBe(true);
+    expect(screen.getByLabelText('Période du rapport').textContent).toContain('Journée de caisse');
+    expect(screen.getByText('Par shift')).toBeTruthy();
+    expect(screen.getByText(/08:00 → 16:00 · Équipe A/)).toBeTruthy();
+    expect(screen.getByText('Soir')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Jour'), { target: { value: '2026-12-01' } });
     await waitFor(() => expect(urls.at(-1)).toContain('day=2026-12-01'));

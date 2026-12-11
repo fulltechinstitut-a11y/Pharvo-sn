@@ -20,4 +20,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0013](0013-passation-caisse.md)              | Passation de caisse et rapport de journée                           | proposée                            |
 | [0014](0014-anomalies-caisse.md)              | Suivi des écarts de caisse (anomalies)                              | proposée                            |
 | [0015](0015-rapprochement-electronique.md)    | Rapprochement des paiements électroniques en fin de session         | proposée                            |
+| [0016](0016-shifts-relais.md)                 | Shifts, heures de relais et journée de caisse                       | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

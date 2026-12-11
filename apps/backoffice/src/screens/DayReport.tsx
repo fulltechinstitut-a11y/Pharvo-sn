@@ -37,8 +37,20 @@ interface ReportSession {
   totals: { saleCount: number; salesTotalXof: number; expectedCashXof: number };
 }
 
+interface ShiftReport {
+  name: string;
+  groupName: string | null;
+  from: string;
+  to: string;
+  sales: { count: number; totalXof: number };
+  handoverCount: number;
+  gaps: { count: number; totalXof: number };
+}
+
 interface DayReport {
   day: string;
+  period?: { from: string; to: string };
+  shifts?: ShiftReport[];
   generatedAt: string;
   sales: { count: number; totalXof: number; byMethod: Record<PaymentMethod, number> };
   repayments: { count: number; totalXof: number; byMethod: Record<SettlementMethod, number> };
@@ -49,6 +61,11 @@ interface DayReport {
   openAnomalies: { count: number; gapXof: number };
 }
 
+const timeOf = (iso: string) =>
+  new Intl.DateTimeFormat('fr-SN', { timeZone: 'Africa/Dakar', timeStyle: 'short' }).format(
+    new Date(iso),
+  );
+
 const ENDED: Record<'close' | 'handover', string> = {
   close: 'Fermée',
   handover: 'Passée',
@@ -56,8 +73,12 @@ const ENDED: Record<'close' | 'handover', string> = {
 
 /** Rapport de journée (clôture journalière sans fermer les caisses, S8). */
 export function DayReportScreen() {
-  const [day, setDay] = useState(dakarToday());
-  const report = useResource(() => get<DayReport>(`/cash/day-report?day=${day}`), [day]);
+  // null : la journée de caisse en cours, choisie par le serveur (elle suit le premier relais).
+  const [day, setDay] = useState<string | null>(null);
+  const report = useResource(
+    () => get<DayReport>(day ? `/cash/day-report?day=${day}` : '/cash/day-report'),
+    [day],
+  );
   const r = report.data;
   return (
     <>
@@ -70,7 +91,7 @@ export function DayReportScreen() {
               type="date"
               aria-label="Jour"
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              value={day}
+              value={day ?? report.data?.day ?? ''}
               max={dakarToday()}
               onChange={(e) => e.target.value && setDay(e.target.value)}
             />
@@ -86,6 +107,11 @@ export function DayReportScreen() {
       <ErrorBox error={report.error} />
       {r && (
         <div className="space-y-8">
+          {r.period && (
+            <p className="text-sm text-slate-600" aria-label="Période du rapport">
+              Journée de caisse du {formatDate(r.period.from)} au {formatDate(r.period.to)}
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Card className="p-4">
               <div className="text-sm text-slate-500">Ventes</div>
@@ -126,6 +152,35 @@ export function DayReportScreen() {
               {r.openAnomalies.count} écart(s) de caisse à traiter, toutes dates confondues (
               {signedXof(r.openAnomalies.gapXof)}) : voir « Écarts de caisse ».
             </p>
+          )}
+
+          {r.shifts && r.shifts.length > 0 && (
+            <section>
+              <h2 className="mb-3 font-semibold">Par shift</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {r.shifts.map((s) => (
+                  <Card key={s.name} className="space-y-1 p-4">
+                    <div className="font-semibold break-words">{s.name}</div>
+                    <div className="text-sm text-slate-500">
+                      {timeOf(s.from)} → {timeOf(s.to)}
+                      {s.groupName ? ` · ${s.groupName}` : ''}
+                    </div>
+                    <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-sm">
+                      <dt className="text-slate-500">{s.sales.count} vente(s)</dt>
+                      <dd className="text-right font-medium">{formatXof(s.sales.totalXof)}</dd>
+                      <dt className="text-slate-500">Passations</dt>
+                      <dd className="text-right">{s.handoverCount}</dd>
+                      <dt className="text-slate-500">Écarts</dt>
+                      <dd
+                        className={`text-right ${s.gaps.count ? 'font-medium text-red-700' : ''}`}
+                      >
+                        {s.gaps.count ? signedXof(s.gaps.totalXof) : 'Aucun'}
+                      </dd>
+                    </dl>
+                  </Card>
+                ))}
+              </div>
+            </section>
           )}
 
           <section>

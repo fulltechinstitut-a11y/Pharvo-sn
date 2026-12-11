@@ -69,6 +69,7 @@ export const PLANS: Plan[] = [
       ok('Rôles et permissions personnalisés'),
       ok('Passation de consignes et de caisse'),
       ok('Écarts de caisse attribués et justifiés'),
+      ok('Horaires de relais, rappel de relève et rapport par shift'),
       soon('Rapports par période et par utilisateur'),
       soon('Exports et états de gestion'),
       ok('Support prioritaire et assistance à distance'),

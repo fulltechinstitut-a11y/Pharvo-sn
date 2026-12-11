@@ -459,4 +459,72 @@ describe.skipIf(!hasDb)('passation de caisse (PostgreSQL)', () => {
       electronicGaps: { wave: -200 },
     });
   });
+
+  it('fait régler les shifts par le titulaire et découpe le rapport par shift', async () => {
+    const shifts = [
+      { name: 'Jour', start: '00:00' },
+      { name: 'Après-midi', start: '12:00', days: [1, 2, 3, 4, 5] },
+    ];
+    expect((await call('POST', '/cash/settings/shifts', { shifts }, moussa)).status).toBe(403);
+    expect(
+      (
+        await call(
+          'POST',
+          '/cash/settings/shifts',
+          {
+            shifts: [
+              { name: 'Matin', start: '08:00' },
+              { name: 'Nuit', start: '00:00' },
+              { name: 'Soir', start: '16:00' },
+            ],
+          },
+          owner,
+        )
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call(
+          'POST',
+          '/cash/settings/shifts',
+          { shifts: [{ ...shifts[0], groupId: randomUUID() }] },
+          owner,
+        )
+      ).body.message,
+    ).toContain('Équipe introuvable');
+    const saved = await call('POST', '/cash/settings/shifts', { shifts }, owner);
+    expect(saved.status).toBe(201);
+    const settings = (await call('GET', '/cash/settings', undefined, moussa)).body as unknown as {
+      shifts: { name: string; days: number[]; groupId: string | null }[];
+    };
+    expect(settings.shifts).toEqual([
+      { name: 'Jour', start: '00:00', groupId: null, days: [1, 2, 3, 4, 5, 6, 7] },
+      { name: 'Après-midi', start: '12:00', groupId: null, days: [1, 2, 3, 4, 5] },
+    ]);
+
+    const r = await call('GET', `/cash/day-report?day=${dakarToday()}`, undefined, owner);
+    expect(r.status).toBe(200);
+    const rep = r.body as unknown as {
+      period: { from: string };
+      sales: { count: number; totalXof: number };
+      shifts: { name: string; sales: { count: number; totalXof: number } }[];
+    };
+    expect(rep.period.from).toBe(`${dakarToday()}T00:00:00.000Z`);
+    expect(rep.shifts.map((x) => x.name)).toEqual(['Jour', 'Après-midi']);
+    expect(rep.shifts.reduce((n, x) => n + x.sales.count, 0)).toBe(rep.sales.count);
+    expect(rep.shifts.reduce((n, x) => n + x.sales.totalXof, 0)).toBe(rep.sales.totalXof);
+
+    // Journée de caisse au premier relais : 06:00 → 06:00 le lendemain.
+    await call(
+      'POST',
+      '/cash/settings/shifts',
+      { shifts: [{ name: 'Garde', start: '06:00' }] },
+      owner,
+    );
+    const shifted = await call('GET', `/cash/day-report?day=${dakarToday()}`, undefined, owner);
+    expect((shifted.body as unknown as { period: { from: string; to: string } }).period).toEqual({
+      from: `${dakarToday()}T06:00:00.000Z`,
+      to: new Date(Date.parse(`${dakarToday()}T06:00:00.000Z`) + 86_400_000).toISOString(),
+    });
+  });
 });
