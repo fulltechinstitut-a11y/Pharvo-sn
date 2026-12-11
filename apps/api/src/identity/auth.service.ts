@@ -64,6 +64,7 @@ interface UserRecord {
   mfa_last_step: string | null;
   failed_attempts: number;
   locked_until: Date | null;
+  must_change_password: boolean;
 }
 
 export interface SessionView {
@@ -581,9 +582,13 @@ export class AuthService {
 
   // --- Session courante ---------------------------------------------------------------------
 
-  async me(
-    auth: AuthContext,
-  ): Promise<LoginResult['user'] & { mfaEnrolled: boolean; mfaVerified: boolean }> {
+  async me(auth: AuthContext): Promise<
+    LoginResult['user'] & {
+      mfaEnrolled: boolean;
+      mfaVerified: boolean;
+      mustChangePassword: boolean;
+    }
+  > {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const u = await this.getUser(client, auth.userId);
       return {
@@ -593,6 +598,7 @@ export class AuthService {
         isOwner: u.is_owner,
         mfaEnrolled: auth.mfaEnrolled,
         mfaVerified: auth.mfaVerified,
+        mustChangePassword: u.must_change_password,
       };
     });
   }
@@ -621,6 +627,9 @@ export class AuthService {
     meta: RequestMeta,
   ): Promise<void> {
     assertPasswordPolicy(next);
+    if (next === current) {
+      throw new ValidationError('Le nouveau mot de passe doit être différent de l’ancien');
+    }
     const newHash = await hashSecret(next);
     const outcome = await this.db.withTenant(
       auth.tenantId,
@@ -636,10 +645,10 @@ export class AuthService {
           });
           return { ok: false, error: INVALID_CREDENTIALS() };
         }
-        await client.query('UPDATE users SET password_hash = $2 WHERE id = $1', [
-          auth.userId,
-          newHash,
-        ]);
+        await client.query(
+          'UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1',
+          [auth.userId, newHash],
+        );
         await client.query(
           `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'password_changed'
          WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,

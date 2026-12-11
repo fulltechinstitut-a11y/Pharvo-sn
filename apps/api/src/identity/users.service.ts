@@ -132,8 +132,9 @@ export class UsersService {
     const run = async (c: PoolClient): Promise<UserView> => {
       const { rows } = await c
         .query<UserRow>(
-          `INSERT INTO users (id, tenant_id, full_name, login, password_hash, pin_hash, is_owner, created_by)
-           VALUES (COALESCE($8::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO users (id, tenant_id, full_name, login, password_hash, pin_hash, is_owner, created_by,
+                              must_change_password)
+           VALUES (COALESCE($8::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, true)
            RETURNING id, full_name, login, is_owner, status, pin_hash, mfa_enabled_at, created_at`,
           [
             actor.tenantId,

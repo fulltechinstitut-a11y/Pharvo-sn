@@ -415,6 +415,38 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
       expect((await call('GET', '/auth/me', undefined, other)).status).toBe(401);
       expect((await login(a.device, 'awa.diop', 'NouveauMdp2026')).status).toBe(200);
     });
+
+    it('marque le mot de passe provisoire jusqu’à son remplacement', async () => {
+      const owner = ownerToken;
+      expect((await call('GET', '/auth/me', undefined, owner)).body.mustChangePassword).toBe(false);
+      const created = await call(
+        'POST',
+        '/users',
+        { fullName: 'Ndeye Provisoire', login: 'ndeye.prov', password: 'Provisoire2026' },
+        owner,
+      );
+      expect(created.status).toBe(201);
+      const token = (await login(a.device, 'ndeye.prov', 'Provisoire2026')).body.token as string;
+      expect((await call('GET', '/auth/me', undefined, token)).body.mustChangePassword).toBe(true);
+      const same = await call(
+        'POST',
+        '/auth/password',
+        { currentPassword: 'Provisoire2026', newPassword: 'Provisoire2026' },
+        token,
+      );
+      expect(same.status).toBe(400);
+      expect(
+        (
+          await call(
+            'POST',
+            '/auth/password',
+            { currentPassword: 'Provisoire2026', newPassword: 'MonSecret2026' },
+            token,
+          )
+        ).status,
+      ).toBe(204);
+      expect((await call('GET', '/auth/me', undefined, token)).body.mustChangePassword).toBe(false);
+    });
   });
 
   describe('isolation entre officines', () => {
