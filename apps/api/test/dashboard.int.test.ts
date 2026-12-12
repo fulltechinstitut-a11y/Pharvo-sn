@@ -139,7 +139,15 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
       [ib.id, false],
     ] as const) {
       expect(
-        (await call('POST', `/groups/${g.body.id}/members`, { userId, isLead }, owner)).status,
+        (
+          await call(
+            'POST',
+            `/groups/${g.body.id}/members`,
+            // Affectation antérieure aux ventes : l'horloge du test est avancée (offset).
+            { userId, isLead, startsAt: new Date(realNow() - 3_600_000).toISOString() },
+            owner,
+          )
+        ).status,
       ).toBe(201);
     }
 
