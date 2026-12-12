@@ -48,6 +48,8 @@ interface CashSession {
     byMethod: Record<PaymentMethod, number>;
     repayments?: { count: number; totalXof: number };
     movements?: { count: number; inXof: number; outXof: number; depositsXof: number };
+    /** Ventes hors-ligne encaissées ici mais non enregistrées (ADR-0024). */
+    offlineUnrecorded?: { count: number; totalXof: number; cashXof: number };
     expectedCashXof: number;
   };
 }
@@ -165,6 +167,15 @@ export function CashScreen() {
                         +{formatXof(s.totals.movements.inXof)} / −
                         {formatXof(s.totals.movements.outXof)} / −
                         {formatXof(s.totals.movements.depositsXof)}
+                      </dd>
+                    </>
+                  )}
+                  {s.totals.offlineUnrecorded && s.totals.offlineUnrecorded.count > 0 && (
+                    <>
+                      <dt className="text-amber-800">Hors-ligne non enregistré</dt>
+                      <dd className="text-right font-medium text-amber-800">
+                        {formatXof(s.totals.offlineUnrecorded.totalXof)} (espèces{' '}
+                        {formatXof(s.totals.offlineUnrecorded.cashXof)})
                       </dd>
                     </>
                   )}

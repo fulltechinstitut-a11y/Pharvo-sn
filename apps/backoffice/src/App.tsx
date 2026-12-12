@@ -11,6 +11,7 @@ import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
 import { ForcedPasswordChange, PasswordModal } from './screens/Password';
 import { HistoryScreen } from './screens/History';
+import { OfflineSalesScreen } from './screens/OfflineSales';
 import { ReceptionsScreen } from './screens/Receptions';
 import { RolesScreen } from './screens/Roles';
 import { StockScreen } from './screens/Stock';
@@ -40,6 +41,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   day: DayReportScreen,
   anomalies: AnomaliesScreen,
   validations: ValidationsScreen,
+  offline: OfflineSalesScreen,
 };
 
 export function App() {

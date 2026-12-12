@@ -9,6 +9,7 @@ export const MODULES = [
   'users_groups',
   'roles_permissions',
   'sales',
+  'offline_sales',
   'customers',
   'cash_session',
   'cash_movement',
@@ -28,6 +29,7 @@ export const MODULE_LABELS: Record<PermissionModule, string> = {
   users_groups: 'Utilisateurs et groupes',
   roles_permissions: 'Rôles et permissions',
   sales: 'Vente',
+  offline_sales: 'Ventes hors-ligne à résoudre',
   customers: 'Clients et crédit',
   cash_session: 'Session de caisse',
   cash_movement: 'Entrées / sorties de caisse',
@@ -239,6 +241,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       'Vente, validation des médicaments sur ordonnance, contrôle des sessions et du stock ; validations sur délégation.',
     grants: [
       ...g('sales', ['view', 'create', 'validate']),
+      ...g('offline_sales', ['view']),
       ...g('customers', ['view', 'create', 'validate']),
       ...g('cash_session', ['view']),
       ...g('cash_session', ['create'], 'own'),
@@ -252,6 +255,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     delegable: [
       { module: 'users_groups', action: 'view' },
       { module: 'roles_permissions', action: 'view' },
+      { module: 'offline_sales', action: 'validate' },
       { module: 'customers', action: 'configure' },
       { module: 'cash_session', action: 'validate' },
       { module: 'cash_movement', action: 'validate' },

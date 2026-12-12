@@ -130,6 +130,53 @@ describe('file des ventes hors-ligne', () => {
     await flushOutbox();
     expect(sent).toHaveLength(2);
   });
+
+  it('rapporte la décision du back-office sur une vente en conflit', async () => {
+    deviceStore.set({ id: 'dev-1', secret: 's3cret' });
+    const c = await queueSale({
+      userId: MOUSSA.id,
+      cashierName: 'Moussa Ba',
+      totalXof: 600,
+      sale: sale(crypto.randomUUID()),
+    });
+    let decided = false;
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify(
+            decided
+              ? { status: 'confirmed', saleId: c.id, saleNo: 77 }
+              : {
+                  status: 'conflict',
+                  saleId: c.id,
+                  code: 'stock_conflict',
+                  message: 'Stock insuffisant',
+                },
+          ),
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await flushOutbox();
+    expect((await outboxEntries())[0]).toMatchObject({ status: 'conflict' });
+
+    // Moins de 5 minutes après : pas de nouvelle demande.
+    await flushOutbox();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    decided = true;
+    const later = Date.now() + 6 * 60_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await flushOutbox();
+    expect((await outboxEntries())[0]).toMatchObject({
+      status: 'confirmed',
+      saleNo: 77,
+      final: true,
+    });
+    vi.spyOn(Date, 'now').mockReturnValue(later + 10 * 60_000);
+    await flushOutbox();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
 });
 
 describe('vente sans Internet', () => {

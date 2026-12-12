@@ -21,9 +21,16 @@ export interface OutboxEntry {
   status: SyncStatus;
   saleNo?: number;
   message?: string;
+  /** Décision prise au back-office (ADR-0024) : plus rien à demander au serveur. */
+  final?: boolean;
+  /** Dernière demande au serveur pour une vente en conflit ou rejetée. */
+  checkedAt?: string;
   updatedAt: string;
   [key: string]: unknown;
 }
+
+/** Une vente en conflit ou rejetée est revérifiée au plus toutes les 5 minutes. */
+const RECHECK_MS = 5 * 60_000;
 
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
@@ -75,26 +82,27 @@ export function flushOutbox(): Promise<void> {
 async function send(): Promise<void> {
   const device = deviceStore.get();
   if (!device) return;
-  const pending = (await outboxEntries())
-    .filter((e) => e.status === 'local' || e.status === 'sent')
-    .reverse();
+  const post = (entry: OutboxEntry) =>
+    fetch('/api/sync/sales', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-pharvo-device': device.id,
+        'x-pharvo-device-secret': device.secret,
+      },
+      body: JSON.stringify({
+        userId: entry.userId,
+        clientCreatedAt: entry.clientCreatedAt,
+        sale: entry.sale,
+      }),
+    });
+  const all = await outboxEntries();
+  const pending = all.filter((e) => e.status === 'local' || e.status === 'sent').reverse();
   for (const entry of pending) {
     await update(entry, { status: 'sent' });
     let res: Response;
     try {
-      res = await fetch('/api/sync/sales', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-pharvo-device': device.id,
-          'x-pharvo-device-secret': device.secret,
-        },
-        body: JSON.stringify({
-          userId: entry.userId,
-          clientCreatedAt: entry.clientCreatedAt,
-          sale: entry.sale,
-        }),
-      });
+      res = await post(entry);
     } catch {
       await update(entry, { status: 'local' });
       return; // Toujours pas d'Internet : on réessaiera.
@@ -105,14 +113,44 @@ async function send(): Promise<void> {
       await update(entry, { status: 'local', message: body.message ?? `Erreur ${res.status}` });
       return;
     }
-    const result = (await res.json()) as OfflineSyncResult;
-    await update(
-      entry,
-      result.status === 'confirmed'
-        ? { status: 'confirmed', saleNo: result.saleNo, message: undefined }
-        : { status: result.status, message: result.message },
-    );
+    await update(entry, outcome((await res.json()) as OfflineSyncResult));
   }
+
+  // Conflits et rejets : le même envoi (sans doublon) rapporte la décision du back-office.
+  const now = Date.now();
+  const awaiting = all.filter(
+    (e) =>
+      (e.status === 'conflict' || e.status === 'rejected') &&
+      !e.final &&
+      now - Date.parse(e.checkedAt ?? e.updatedAt) >= RECHECK_MS,
+  );
+  for (const entry of awaiting) {
+    let res: Response;
+    try {
+      res = await post(entry);
+    } catch {
+      return;
+    }
+    if (!res.ok) return;
+    const result = (await res.json()) as OfflineSyncResult;
+    const next = outcome(result);
+    if (next.status !== entry.status || next.message !== entry.message || next.final) {
+      await update(entry, { ...next, checkedAt: new Date().toISOString() });
+    } else {
+      await outboxStore.put({ ...entry, checkedAt: new Date().toISOString() });
+    }
+  }
+}
+
+function outcome(result: OfflineSyncResult): Partial<OutboxEntry> {
+  if (result.status === 'confirmed') {
+    return { status: 'confirmed', saleNo: result.saleNo, message: undefined, final: true };
+  }
+  return {
+    status: result.status,
+    message: result.message,
+    final: result.code === 'rejected_by_back_office',
+  };
 }
 
 /** Démarre l'envoi automatique : au retour d'Internet et toutes les 30 secondes. */

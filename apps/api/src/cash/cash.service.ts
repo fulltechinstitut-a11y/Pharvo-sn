@@ -20,6 +20,7 @@ import {
   type Shift,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
+import { offlineUnrecordedBySession, type OfflineUnrecorded } from '../sales/offline-attribution';
 import { ConflictError, NotFoundError, ValidationError } from '../common/errors';
 import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
@@ -38,6 +39,11 @@ export interface CashTotals {
   refunds: { count: number; cashXof: number };
   /** Entrées, sorties et dépôts de la session (ADR-0020). */
   movements: CashMovementTotals;
+  /**
+   * Ventes hors-ligne encaissées dans cette caisse mais non enregistrées (en attente de décision
+   * ou rejetées, ADR-0024) : elles expliquent un excédent ; le fonds théorique ne les compte pas.
+   */
+  offlineUnrecorded: OfflineUnrecorded;
   /** Fonds théorique espèces, recalculé à chaque lecture. */
   expectedCashXof: number;
 }
@@ -600,8 +606,12 @@ export class CashService {
       },
       refunds: { count: 0, cashXof: 0 },
       movements: emptyCashMovementTotals(),
+      offlineUnrecorded: { count: 0, totalXof: 0, cashXof: 0 },
     });
     const out = new Map(ids.map((id) => [id, empty()]));
+    for (const [id, o] of await offlineUnrecordedBySession(client, ids)) {
+      out.get(id)!.offlineUnrecorded = o;
+    }
     const { rows: sales } = await client.query<{ id: string; n: string; total: string }>(
       `SELECT cash_session_id AS id, count(*) AS n, coalesce(sum(total_xof), 0) AS total
        FROM sales WHERE cash_session_id = ANY($1::uuid[]) GROUP BY cash_session_id`,

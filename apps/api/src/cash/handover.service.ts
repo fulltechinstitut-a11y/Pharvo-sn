@@ -97,6 +97,16 @@ export interface DayReport {
   openAnomalies: { count: number; gapXof: number };
   /** Découpage par shift (vide si l'officine n'a pas défini de shifts). */
   shifts: ShiftReport[];
+  /**
+   * Ventes hors-ligne (ADR-0024) : encaissées dans les caisses de la journée mais non
+   * enregistrées (en attente ou rejetées), et ventes encore à résoudre, toutes dates confondues.
+   */
+  offlineSales: {
+    unrecordedCount: number;
+    unrecordedTotalXof: number;
+    unrecordedCashXof: number;
+    pendingCount: number;
+  };
 }
 
 const HANDOVER_SELECT = `
@@ -599,8 +609,24 @@ export class HandoverService {
           },
         });
       }
+      const { rows: offlinePending } = await client.query<{ n: string }>(
+        `SELECT count(*) AS n FROM offline_sale_issues i
+         WHERE NOT EXISTS (SELECT 1 FROM offline_sale_decisions d WHERE d.issue_id = i.id)`,
+      );
+      const offlineSales = {
+        unrecordedCount: 0,
+        unrecordedTotalXof: 0,
+        unrecordedCashXof: 0,
+        pendingCount: Number(offlinePending[0]!.n),
+      };
+      for (const x of sessions) {
+        offlineSales.unrecordedCount += x.totals.offlineUnrecorded.count;
+        offlineSales.unrecordedTotalXof += x.totals.offlineUnrecorded.totalXof;
+        offlineSales.unrecordedCashXof += x.totals.offlineUnrecorded.cashXof;
+      }
       return {
         day,
+        offlineSales,
         period: { from: from.toISOString(), to: to.toISOString() },
         generatedAt: now().toISOString(),
         sales: { count: Number(s[0]!.n), totalXof: Number(s[0]!.total), byMethod },
