@@ -22,6 +22,10 @@ function toResponse(err: unknown): { status: number; code: string; message: stri
   if (err instanceof IdempotencyConflictError) {
     return { status: 409, code: 'idempotency_conflict', message: err.message };
   }
+  // Gel d'inventaire posé en base (migration 0024, ADR-0028) : mouvement refusé, message clair.
+  if ((err as { code?: unknown } | null)?.code === 'PH409' && err instanceof Error) {
+    return { status: 409, code: 'inventory_frozen', message: err.message };
+  }
   if (err instanceof HttpException) {
     return { status: err.getStatus(), code: 'http_error', message: err.message };
   }

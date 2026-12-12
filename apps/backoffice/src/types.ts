@@ -148,6 +148,8 @@ export interface Product {
   id: string;
   name: string;
   presentation: string | null;
+  /** Emplacement physique (zone d’inventaire). */
+  location: string | null;
   familyId: string | null;
   familyName: string | null;
   salePriceXof: number;
