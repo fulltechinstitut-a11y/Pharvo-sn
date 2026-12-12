@@ -325,6 +325,7 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
       },
       refunds: { count: 0, cashXof: 0 },
       movements: { count: 0, inXof: 0, outXof: 0, depositsXof: 0 },
+      offlineUnrecorded: { count: 0, totalXof: 0, cashXof: 0 },
       expectedCashXof: 21_000,
     });
   });
