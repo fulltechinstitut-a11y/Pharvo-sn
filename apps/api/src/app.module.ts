@@ -14,6 +14,7 @@ import { PaymentCorrectionsModule } from './payment-corrections/payment-correcti
 import { ReversalsModule } from './reversals/reversals.module';
 import { CashModule } from './cash/cash.module';
 import { CustomersModule } from './customers/customers.module';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { TenantsModule } from './tenants/tenants.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { TenantsModule } from './tenants/tenants.module';
     PaymentCorrectionsModule,
     CashModule,
     CustomersModule,
+    DashboardModule,
     PlatformModule,
   ],
   controllers: [HealthController],

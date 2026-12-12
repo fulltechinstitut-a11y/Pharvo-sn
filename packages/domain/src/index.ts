@@ -18,3 +18,4 @@ export * from './cash-movements';
 export * from './payment-corrections';
 export * from './stock-adjustments';
 export * from './offline';
+export * from './dashboard';
