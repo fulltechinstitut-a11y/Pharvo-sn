@@ -79,6 +79,14 @@ export function resetLocalStore(): void {
   backend = memoryBackend();
 }
 
+/**
+ * Tests de coupure : branche le poste sur cette IndexedDB (simulée). Rappeler avec la même
+ * fabrique, après avoir rechargé les modules, revient à redémarrer le poste sur le même disque.
+ */
+export function useIndexedDbForTests(factory: IDBFactory): void {
+  backend = indexedDbBackend(factory);
+}
+
 export const kv = {
   get: <T>(key: string) => backend.get<T>('kv', key),
   set: (key: string, value: unknown) => backend.put('kv', key, value),

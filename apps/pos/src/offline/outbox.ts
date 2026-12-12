@@ -43,7 +43,21 @@ export async function outboxEntries(): Promise<OutboxEntry[]> {
   );
 }
 
-export async function queueSale(entry: {
+/** Une vente à la fois : le numéro provisoire est lu puis écrit sans être doublé. */
+let queueing: Promise<unknown> = Promise.resolve();
+
+export function queueSale(entry: {
+  userId: string;
+  cashierName: string;
+  totalXof: number;
+  sale: SaleInput;
+}): Promise<OutboxEntry> {
+  const next = queueing.then(() => writeSale(entry));
+  queueing = next.catch(() => undefined);
+  return next;
+}
+
+async function writeSale(entry: {
   userId: string;
   cashierName: string;
   totalXof: number;
