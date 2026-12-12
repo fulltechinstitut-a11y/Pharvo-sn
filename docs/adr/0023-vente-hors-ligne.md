@@ -49,6 +49,8 @@ hors-ligne ; **conflit gardé côté serveur** pour une décision humaine au bac
   confirmation.
 - Une empreinte de PIN à 4 chiffres reste devinable par qui a le poste en main : elle ne donne
   que le droit de vendre sur ce poste, sous le nom de la personne, contrôlé à l'envoi.
-- **2e lot** : liste et résolution des conflits et rejets au back-office (corriger le stock puis
-  enregistrer, ou rejeter avec motif). **3e lot** : tests de coupure de 8 h, renvois multiples,
-  panne électrique sur le matériel pilote.
+- **2e lot** : résolution au back-office (ADR-0024). **3e lot** : tests automatiques de coupure
+  (`apps/pos/src/offline/Coupure.test.ts`, `apps/api/test/offline-outage.int.test.ts`) et
+  protocole du pilote ([docs/pilote-tests-coupure.md](../pilote-tests-coupure.md)). Les ventes
+  enregistrées sur le poste passent l'une après l'autre, pour qu'un numéro provisoire ne soit
+  jamais donné deux fois.
