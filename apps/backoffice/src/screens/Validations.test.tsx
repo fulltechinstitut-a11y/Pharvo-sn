@@ -48,6 +48,30 @@ const PRICE = {
   decisionComment: null,
 };
 
+const STOCK = {
+  id: 's1',
+  status: 'pending',
+  movementType: 'breakage',
+  amountXof: 12_000,
+  reason: 'Carton tombé',
+  lines: [
+    {
+      lotId: 'l1',
+      lotNumber: 'SIR-1',
+      productName: 'Sirop toux',
+      quantity: -6,
+      unitPriceXof: 2_000,
+    },
+  ],
+  requestedById: 'awa',
+  requestedByName: 'Awa Diop',
+  deviceName: 'Back-office',
+  requestedAt: '2026-12-12T10:00:00.000Z',
+  decidedByName: null,
+  decidedAt: null,
+  decisionComment: null,
+};
+
 const SETTINGS = { windowDays: 7, secondApprovalAboveXof: 10_000, reasons: ['Erreur', 'Autre'] };
 
 function setup(userId: string, grants: { module: string; action: string }[], isOwner = false) {
@@ -64,6 +88,9 @@ function setup(userId: string, grants: { module: string; action: string }[], isO
       if (url.includes('/reversals/settings')) return new Response(JSON.stringify(SETTINGS));
       if (url.includes('/pricing/settings')) return new Response(JSON.stringify(PRICING));
       if (url.includes('/pricing/price-changes')) return new Response(JSON.stringify([PRICE]));
+      if (url.includes('/stock/adjustments/settings'))
+        return new Response(JSON.stringify({ aboveXof: 10_000 }));
+      if (url.includes('/stock/adjustment-requests')) return new Response(JSON.stringify([STOCK]));
       return new Response(JSON.stringify([REQUEST]));
     }),
   );
@@ -189,6 +216,41 @@ describe('validations en attente', () => {
           discountReasons: ['Client fidèle', 'Autre'],
         },
       }),
+    );
+  });
+
+  it('montre une casse en attente et laisse un autre responsable du stock la valider', async () => {
+    const calls = setup('ibou', [{ module: 'stock', action: 'validate' }]);
+    expect(await screen.findByText('Casse')).toBeTruthy();
+    expect(screen.getByText(/-6 × Sirop toux/)).toBeTruthy();
+    expect(screen.getAllByText(/^12.000/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
+    const dialog = await screen.findByRole('dialog', { hidden: true });
+    fireEvent.click(
+      Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Valider')!,
+    );
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+        url: '/api/stock/adjustment-requests/s1/decision',
+        body: { decision: 'approve' },
+      }),
+    );
+  });
+
+  it('le titulaire règle le seuil des régularisations de stock', async () => {
+    const calls = setup('owner', [], true);
+    const above = await screen.findByLabelText(
+      'Seconde validation des régularisations au-delà de (F CFA)',
+    );
+    await waitFor(() => expect((above as HTMLInputElement).value).toBe('10000'));
+    fireEvent.change(above, { target: { value: '25000' } });
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Enregistrer le seuil des régularisations' }),
+    );
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.url.endsWith('/stock/adjustments/settings') && c.method === 'POST'),
+      ).toMatchObject({ body: { aboveXof: 25_000 } }),
     );
   });
 });

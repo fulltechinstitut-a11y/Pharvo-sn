@@ -124,10 +124,11 @@ export const MOVEMENT_RULES: Record<MovementType, MovementRule> = {
     label: 'Régularisation',
     direction: 'both',
     manual: true,
-    action: 'validate',
+    action: 'create',
     allowedOnExpiredLot: true,
     reasonRequired: true,
-    description: 'Correction motivée, réservée aux personnes habilitées.',
+    description:
+      'Correction motivée. Sans « Stock — Valider » ou au-delà du seuil, elle attend la validation d’une autre personne.',
   },
 };
 

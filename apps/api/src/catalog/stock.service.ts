@@ -151,11 +151,78 @@ export class StockService {
     return this.db.withTenant(auth.tenantId, (client) => this.recordWith(client, auth, input));
   }
 
-  private async recordWith(
+  /**
+   * Écrit le mouvement dans la transaction de l'appelant. `review` : mouvement validé par une
+   * autre personne (S9, ADR-0022) — l'auteur du mouvement reste le demandeur.
+   */
+  async recordWith(
     client: PoolClient,
     auth: AuthContext,
     input: MovementInput,
+    review?: { requestId: string; requestedBy: string },
   ): Promise<RecordedMovement> {
+    const { reason, lots: byId } = await this.checkWith(client, input);
+
+    const op = governanceOp(
+      auth,
+      'stock.movement',
+      {
+        movementType: input.type,
+        lines: input.lines.map((l) => ({
+          lotId: l.lotId,
+          productId: byId.get(l.lotId)!.product_id,
+          quantity: l.quantity,
+        })),
+        ...(review
+          ? {
+              requestId: review.requestId,
+              requestedBy: review.requestedBy,
+              validatedBy: auth.userId,
+            }
+          : {}),
+      },
+      reason,
+    );
+    await this.journal.appendWith(client, auth.tenantId, op);
+    for (const line of input.lines) {
+      await client.query(
+        `INSERT INTO stock_movements (tenant_id, operation_id, lot_id, product_id, type, quantity,
+           created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          auth.tenantId,
+          op.id,
+          line.lotId,
+          byId.get(line.lotId)!.product_id,
+          input.type,
+          line.quantity,
+          review?.requestedBy ?? auth.userId,
+        ],
+      );
+    }
+    const running = new Map<string, number>();
+    return {
+      operationId: op.id,
+      movements: input.lines.map((l) => {
+        const start = running.get(l.lotId) ?? Number(byId.get(l.lotId)!.quantity);
+        const balanceAfter = start + l.quantity;
+        running.set(l.lotId, balanceAfter);
+        return { lotId: l.lotId, quantity: l.quantity, balanceAfter };
+      }),
+    };
+  }
+
+  /**
+   * Contrôle un mouvement (motif, sens, lot périmé, stock suffisant) et verrouille ses lots,
+   * sans rien écrire. Renvoie le motif nettoyé et les lots concernés.
+   */
+  async checkWith(
+    client: PoolClient,
+    input: MovementInput,
+  ): Promise<{
+    reason: string | null;
+    lots: Map<string, { product_id: string; lot_number: string; quantity: string }>;
+  }> {
     const rule = MOVEMENT_RULES[input.type];
     const reason = input.reason?.trim() || null;
     if (rule.reasonRequired && (!reason || reason.length < 3)) {
@@ -213,47 +280,7 @@ export class StockService {
       }
       balances.set(line.lotId, after);
     }
-
-    const op = governanceOp(
-      auth,
-      'stock.movement',
-      {
-        movementType: input.type,
-        lines: input.lines.map((l) => ({
-          lotId: l.lotId,
-          productId: byId.get(l.lotId)!.product_id,
-          quantity: l.quantity,
-        })),
-      },
-      reason,
-    );
-    await this.journal.appendWith(client, auth.tenantId, op);
-    for (const line of input.lines) {
-      await client.query(
-        `INSERT INTO stock_movements (tenant_id, operation_id, lot_id, product_id, type, quantity,
-           created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          auth.tenantId,
-          op.id,
-          line.lotId,
-          byId.get(line.lotId)!.product_id,
-          input.type,
-          line.quantity,
-          auth.userId,
-        ],
-      );
-    }
-    const running = new Map<string, number>();
-    return {
-      operationId: op.id,
-      movements: input.lines.map((l) => {
-        const start = running.get(l.lotId) ?? Number(byId.get(l.lotId)!.quantity);
-        const balanceAfter = start + l.quantity;
-        running.set(l.lotId, balanceAfter);
-        return { lotId: l.lotId, quantity: l.quantity, balanceAfter };
-      }),
-    };
+    return { reason, lots: byId };
   }
 
   async movements(

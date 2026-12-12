@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
 import { PriceChangesSection, PricingSettingsCard } from './Pricing';
+import { StockAdjustmentSettingsCard, StockAdjustmentsSection } from './StockAdjustments';
 import {
   Badge,
   Button,
@@ -73,7 +74,7 @@ export function refundText(method: PaymentMethod, amountXof: number): string {
  * Validations en attente (S9, ADR-0018) : annulations et retours de vente au-delà du seuil,
  * validés ou refusés par une personne habilitée qui n'est pas le demandeur.
  */
-type Section = 'reversals' | 'prices';
+type Section = 'reversals' | 'prices' | 'stock';
 
 export function ValidationsScreen() {
   const { can } = useSession();
@@ -88,6 +89,9 @@ export function ValidationsScreen() {
     ...(can('discount_price', 'validate') || can('discount_price', 'view')
       ? [{ key: 'prices' as const, label: 'Changements de prix' }]
       : []),
+    ...(can('stock', 'validate') || can('stock', 'create')
+      ? [{ key: 'stock' as const, label: 'Régularisations de stock' }]
+      : []),
   ];
   const [chosen, setChosen] = useState<Section | null>(null);
   const section = chosen ?? sections[0]?.key ?? null;
@@ -97,7 +101,7 @@ export function ValidationsScreen() {
     <>
       <PageHeader
         title="Validations en attente"
-        subtitle="Annulations, retours et changements de prix. Au-delà du seuil, une autre personne habilitée valide ; personne ne valide sa propre demande. Une demande en attente ne compte dans aucun total et l’ancien prix reste appliqué."
+        subtitle="Annulations, retours, changements de prix et régularisations de stock. Au-delà du seuil, une autre personne habilitée valide ; personne ne valide sa propre demande. Une demande en attente ne compte dans aucun total : l’ancien prix et le stock restent inchangés."
         actions={
           <Button variant="secondary" onClick={() => setRefresh((n) => n + 1)}>
             Actualiser
@@ -146,8 +150,10 @@ export function ValidationsScreen() {
       )}
       {section === 'reversals' && <ReversalsSection key={refresh} filter={filter} />}
       {section === 'prices' && <PriceChangesSection key={refresh} status={filter} />}
+      {section === 'stock' && <StockAdjustmentsSection key={refresh} status={filter} />}
       {mayConfigure && <ReversalSettingsCard />}
       {mayConfigure && <PricingSettingsCard />}
+      {mayConfigure && <StockAdjustmentSettingsCard />}
     </>
   );
 }
