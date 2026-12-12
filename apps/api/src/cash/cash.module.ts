@@ -11,5 +11,6 @@ import { HandoverService } from './handover.service';
   imports: [JournalModule, IdentityModule],
   controllers: [CashController],
   providers: [CashService, HandoverService, AnomalyService, CashMovementsService],
+  exports: [CashService],
 })
 export class CashModule {}

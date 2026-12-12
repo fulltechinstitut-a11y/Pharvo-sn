@@ -621,7 +621,7 @@ export class ReversalsService {
       [saleId],
     );
     const { rows: pays } = await client.query<{ method: PaymentMethod; amount_xof: string }>(
-      'SELECT method, amount_xof FROM sale_payments WHERE sale_id = $1',
+      'SELECT method, amount_xof FROM sale_payments_effective WHERE sale_id = $1',
       [saleId],
     );
     const paid: Partial<Record<PaymentMethod, number>> = {};
