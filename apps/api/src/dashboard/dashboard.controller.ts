@@ -1,11 +1,18 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
-import { DASHBOARD_PERIODS, INDICATOR_KEYS } from '@pharvo/domain';
+import {
+  COMPARE_BY,
+  DASHBOARD_PERIODS,
+  INDICATOR_KEYS,
+  investigationQuerySchema,
+  type InvestigationQuery,
+} from '@pharvo/domain';
 import { z } from 'zod';
 import { PermissionsService } from '../access/permissions.service';
 import { NotFoundError, ValidationError } from '../common/errors';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
 import { DashboardService } from './dashboard.service';
+import { InvestigationService } from './investigation.service';
 
 const periodQuery = (period?: string, day?: string) => {
   const kind = z.enum(DASHBOARD_PERIODS).safeParse(period || 'day');
@@ -56,4 +63,42 @@ export class DashboardController {
     if (!z.string().uuid().safeParse(id).success) throw new NotFoundError('Opération introuvable');
     return this.dashboard.operation(auth, scope, id);
   }
+}
+
+/**
+ * Investigation (S11, 2e lot ; ADR-0026) : recherche, filtres, raccourcis vers l'historique des
+ * opérations sensibles et vue comparative. Même droit et même portée que le tableau de bord.
+ */
+@Controller('investigation')
+export class InvestigationController {
+  constructor(
+    private readonly investigation: InvestigationService,
+    private readonly perms: PermissionsService,
+  ) {}
+
+  @Get('search')
+  async search(@CurrentAuth() auth: AuthContext, @Query() query: Record<string, unknown>) {
+    const { scope } = await this.perms.require(auth, 'reports', 'view');
+    return this.investigation.search(auth, scope, parseQuery(query));
+  }
+
+  @Get('compare')
+  async compare(@CurrentAuth() auth: AuthContext, @Query() query: Record<string, unknown>) {
+    const { scope } = await this.perms.require(auth, 'reports', 'view');
+    const by = z.enum(COMPARE_BY).safeParse(query.by || 'group');
+    if (!by.success) throw new ValidationError('Regroupement inconnu');
+    return this.investigation.compare(auth, scope, by.data, parseQuery(query));
+  }
+
+  @Get('options')
+  async options(@CurrentAuth() auth: AuthContext) {
+    const { scope } = await this.perms.require(auth, 'reports', 'view');
+    return this.investigation.options(auth, scope);
+  }
+}
+
+function parseQuery(query: Record<string, unknown>): InvestigationQuery {
+  const r = investigationQuerySchema.safeParse(query);
+  if (!r.success) throw new ValidationError(r.error.issues[0]?.message ?? 'Filtre invalide');
+  return r.data;
 }

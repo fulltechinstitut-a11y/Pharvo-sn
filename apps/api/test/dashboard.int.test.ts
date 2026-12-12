@@ -6,7 +6,13 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
-import { dakarToday, type DashboardView, type DrillRow } from '@pharvo/domain';
+import {
+  dakarToday,
+  type CompareResult,
+  type DashboardView,
+  type DrillRow,
+  type InvestigationResult,
+} from '@pharvo/domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
@@ -28,6 +34,7 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
   let lead: string;
   let product: { id: string };
   let awaSaleId: string;
+  let groupId: string;
 
   const realNow = Date.now.bind(Date);
   let offset = 0;
@@ -125,13 +132,22 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
 
     // Équipe du matin : Moussa (responsable) et Ibou. Awa n'en fait pas partie.
     const g = await call('POST', '/groups', { name: 'Équipe du matin' }, owner);
+    groupId = g.body.id as string;
     expect(g.status).toBe(201);
     for (const [userId, isLead] of [
       [ld.id, true],
       [ib.id, false],
     ] as const) {
       expect(
-        (await call('POST', `/groups/${g.body.id}/members`, { userId, isLead }, owner)).status,
+        (
+          await call(
+            'POST',
+            `/groups/${g.body.id}/members`,
+            // Affectation antérieure aux ventes : l'horloge du test est avancée (offset).
+            { userId, isLead, startsAt: new Date(realNow() - 3_600_000).toISOString() },
+            owner,
+          )
+        ).status,
       ).toBe(201);
     }
 
@@ -281,5 +297,74 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
       .body as DashboardView;
     expect(before.netRevenue.salesCount).toBe(0);
     expect(before.period.ongoing).toBe(false);
+  });
+  describe('investigation', () => {
+    const search = async (query: string, token = owner) => {
+      const r = await call('GET', `/investigation/search?${query}`, undefined, token);
+      expect(r.status).toBe(200);
+      return r.body as InvestigationResult;
+    };
+    const sales = (x: InvestigationResult) => x.rows.filter((r) => r.type === 'sale.create');
+
+    it('cherche sur les 7 dernières journées et filtre', async () => {
+      const all = await search('');
+      expect(all.truncated).toBe(false);
+      expect(sales(all)).toHaveLength(3);
+      expect(sales(await search('q=Ibou')).map((r) => r.authorName)).toEqual([
+        'Ibou Diallo',
+        'Ibou Diallo',
+      ]);
+      const wave = sales(await search('method=wave'));
+      expect(wave).toHaveLength(1);
+      expect(wave[0]!.detail).toMatch(/Ticket n° \d+/);
+      expect(wave[0]!.sync).toBe('online');
+      expect(sales(await search(`groupId=${groupId}`))).toHaveLength(2);
+      expect(sales(await search(`productId=${product.id}`))).toHaveLength(3);
+      expect(sales(await search('sync=offline'))).toHaveLength(0);
+      expect(sales(await search('fromTime=00:00&toTime=23:59'))).toHaveLength(3);
+      const byId = await search(`q=${awaSaleId}`);
+      expect(byId.rows.map((r) => r.ref.id)).toEqual([awaSaleId]);
+      expect(sales(await search('preset=discount'))).toHaveLength(0);
+    });
+
+    it('limite la période et la portée', async () => {
+      expect(
+        (
+          await call(
+            'GET',
+            '/investigation/search?firstDay=2026-01-01&lastDay=2026-12-31',
+            undefined,
+            owner,
+          )
+        ).status,
+      ).toBe(400);
+      expect(
+        (await call('GET', '/investigation/search?method=cheque', undefined, owner)).status,
+      ).toBe(400);
+      expect((await call('GET', '/investigation/search', undefined, ibou)).status).toBe(403);
+      const team = await search('', lead);
+      expect(sales(team).every((r) => r.authorName === 'Ibou Diallo')).toBe(true);
+      expect(sales(team)).toHaveLength(2);
+      const opts = (await call('GET', '/investigation/options', undefined, lead)).body as {
+        users: { name: string }[];
+      };
+      expect(opts.users.map((u) => u.name).sort()).toEqual(['Ibou Diallo', 'Moussa Fall']);
+    });
+
+    it('compare les équipes sans imputer d’écart contesté', async () => {
+      const byGroup = (await call('GET', '/investigation/compare?by=group', undefined, owner))
+        .body as CompareResult;
+      const team = byGroup.rows.find((r) => r.name === 'Équipe du matin')!;
+      expect(team).toMatchObject({ salesCount: 2, salesXof: 1800 });
+      const outside = byGroup.rows.find((r) => r.key === null)!;
+      expect(outside).toMatchObject({ name: 'Sans équipe', salesCount: 1, salesXof: 600 });
+      expect(byGroup.unattributedGaps).toEqual({ count: 0, gapXof: 0 });
+      const byShift = (await call('GET', '/investigation/compare?by=shift', undefined, owner))
+        .body as CompareResult;
+      expect(byShift.rows.reduce((t, r) => t + r.salesCount, 0)).toBe(3);
+      expect((await call('GET', '/investigation/compare?by=poste', undefined, owner)).status).toBe(
+        400,
+      );
+    });
   });
 });
