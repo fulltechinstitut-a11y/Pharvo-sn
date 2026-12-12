@@ -48,13 +48,29 @@ export class OfflineSyncService {
         code: string;
         message: string;
         user_id: string;
-      }>('SELECT status, code, message, user_id FROM offline_sale_issues WHERE id = $1', [saleId]);
+        decision: 'recorded' | 'rejected' | null;
+        reason: string | null;
+      }>(
+        `SELECT i.status, i.code, i.message, i.user_id, d.decision, d.reason
+         FROM offline_sale_issues i LEFT JOIN offline_sale_decisions d ON d.issue_id = i.id
+         WHERE i.id = $1`,
+        [saleId],
+      );
       return { sale: sale.rows[0], issue: issue.rows[0] };
     });
     if (known.sale && known.sale.created_by === input.userId) {
       return { status: 'confirmed', saleId, saleNo: Number(known.sale.sale_no) };
     }
     if (known.issue && known.issue.user_id === input.userId) {
+      // Rejetée au back-office (ADR-0024) : le poste affiche le motif.
+      if (known.issue.decision === 'rejected') {
+        return {
+          status: 'rejected',
+          saleId,
+          code: 'rejected_by_back_office',
+          message: `Rejetée au back-office : ${known.issue.reason ?? ''}`.trim(),
+        };
+      }
       return {
         status: known.issue.status,
         saleId,

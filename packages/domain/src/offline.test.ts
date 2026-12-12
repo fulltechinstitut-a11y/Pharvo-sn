@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { offlineSaleProblem, offlineSaleSchema } from './offline';
+import {
+  offlineSaleProblem,
+  offlineSaleSchema,
+  offlineRejectSchema,
+  offlineSaleAmounts,
+  stockShortage,
+} from './offline';
 
 const sale = (extra: Record<string, unknown> = {}) => ({
   userId: randomUUID(),
@@ -45,5 +51,29 @@ describe('vente hors-ligne', () => {
     expect(
       offlineSaleProblem({ prescription: true, credit: false, discountApproval: false }),
     ).toMatch(/ordonnance/);
+  });
+});
+
+describe('résolution des ventes hors-ligne', () => {
+  it('sépare le total encaissé et sa part en espèces', () => {
+    expect(
+      offlineSaleAmounts([
+        { method: 'cash', amountXof: 1_500 },
+        { method: 'wave', amountXof: 2_000 },
+      ]),
+    ).toEqual({ totalXof: 3_500, cashXof: 1_500 });
+  });
+
+  it('calcule le manque de stock à couvrir', () => {
+    expect(stockShortage(3, 1)).toBe(2);
+    expect(stockShortage(2, 5)).toBe(0);
+    expect(stockShortage(2, -1)).toBe(2);
+  });
+
+  it('exige un motif pour rejeter', () => {
+    expect(offlineRejectSchema.safeParse({ reason: ' ' }).success).toBe(false);
+    expect(offlineRejectSchema.parse({ reason: ' Client remboursé ' }).reason).toBe(
+      'Client remboursé',
+    );
   });
 });

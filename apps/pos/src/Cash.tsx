@@ -38,6 +38,8 @@ export interface CashSession {
     repayments?: { count: number; totalXof: number; byMethod: Record<string, number> };
     /** Entrées, sorties et dépôts de la session (ADR-0020). */
     movements?: { count: number; inXof: number; outXof: number; depositsXof: number };
+    /** Ventes hors-ligne encaissées ici mais non enregistrées (ADR-0024). */
+    offlineUnrecorded?: { count: number; totalXof: number; cashXof: number };
     expectedCashXof: number;
   };
 }
@@ -359,6 +361,13 @@ export function CashSummary({
           </>
         )}
       </dl>
+      {t.offlineUnrecorded && t.offlineUnrecorded.count > 0 && (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-300">
+          {t.offlineUnrecorded.count} vente(s) hors-ligne encaissée(s) ici mais non enregistrée(s) (
+          {fmtXof(t.offlineUnrecorded.totalXof)}, dont {fmtXof(t.offlineUnrecorded.cashXof)} en
+          espèces) : en attente de décision ou rejetée(s). Elles ne sont pas dans les totaux.
+        </p>
+      )}
       {onHandover && (
         <Button className="w-full" onClick={onHandover}>
           Passer la caisse

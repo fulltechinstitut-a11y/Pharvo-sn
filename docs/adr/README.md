@@ -28,4 +28,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0021](0021-correction-moyen-paiement.md)     | Correction du moyen de paiement                                     | proposée                            |
 | [0022](0022-regularisation-stock.md)          | Régularisation de stock et casse avec seconde validation            | proposée                            |
 | [0023](0023-vente-hors-ligne.md)              | Vente hors-ligne et synchronisation (1er lot du S10)                | proposée                            |
+| [0024](0024-resolution-ventes-hors-ligne.md)  | Résolution des ventes hors-ligne au back-office (2e lot du S10)     | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

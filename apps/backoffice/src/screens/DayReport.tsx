@@ -71,6 +71,13 @@ interface DayReport {
   gaps: { count: number; totalXof: number; shortXof: number; overXof: number };
   openNow: { count: number; expectedCashXof: number };
   openAnomalies: { count: number; gapXof: number };
+  /** Ventes hors-ligne non enregistrées et ventes encore à résoudre (ADR-0024). */
+  offlineSales?: {
+    unrecordedCount: number;
+    unrecordedTotalXof: number;
+    unrecordedCashXof: number;
+    pendingCount: number;
+  };
 }
 
 const timeOf = (iso: string) =>
@@ -197,6 +204,20 @@ export function DayReportScreen() {
             <p className="text-sm text-amber-900" role="status">
               {r.openAnomalies.count} écart(s) de caisse à traiter, toutes dates confondues (
               {signedXof(r.openAnomalies.gapXof)}) : voir « Écarts de caisse ».
+            </p>
+          )}
+          {r.offlineSales && r.offlineSales.unrecordedCount > 0 && (
+            <p className="text-sm text-amber-900" role="status">
+              Encaissé hors-ligne non enregistré : {r.offlineSales.unrecordedCount} vente(s),{' '}
+              {formatXof(r.offlineSales.unrecordedTotalXof)} dont{' '}
+              {formatXof(r.offlineSales.unrecordedCashXof)} en espèces. Cet argent explique un
+              excédent de caisse.
+            </p>
+          )}
+          {r.offlineSales && r.offlineSales.pendingCount > 0 && (
+            <p className="text-sm text-amber-900" role="status">
+              {r.offlineSales.pendingCount} vente(s) hors-ligne à résoudre, toutes dates confondues
+              : voir « Ventes hors-ligne ».
             </p>
           )}
 

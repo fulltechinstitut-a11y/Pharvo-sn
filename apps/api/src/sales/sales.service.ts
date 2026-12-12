@@ -33,6 +33,24 @@ import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
 import { PricingService } from '../pricing/pricing.service';
 
+/**
+ * Vente hors-ligne enregistrée au back-office par une personne habilitée (ADR-0024), au nom du
+ * caissier : la décision tient lieu de validation (remise, ordonnance si le décideur peut la
+ * valider) et tout s'écrit dans une seule transaction.
+ */
+export interface SaleResolution {
+  /** Caisse ouverte qui reçoit la vente. */
+  cashSessionId: string;
+  decider: AuthContext;
+  /** Conflit de stock : couvre le manque sur ce lot avant de vendre. Sinon, le conflit reste. */
+  coverShortage?: (
+    client: PoolClient,
+    s: { productId: string; productName: string; lotId: string; missing: number },
+  ) => Promise<void>;
+  /** Écrit la décision, dans la même transaction que la vente. */
+  after: (client: PoolClient) => Promise<void>;
+}
+
 export interface SaleView {
   id: string;
   saleNo: number;
@@ -100,8 +118,9 @@ export class SalesService {
   async create(
     auth: AuthContext,
     input: SaleInput,
-    offline: { at: string } | null = null,
+    offline: { at: string; resolution?: SaleResolution } | null = null,
   ): Promise<SaleView> {
+    const res = offline?.resolution ?? null;
     const outcome = await this.db.withTenant(
       auth.tenantId,
       async (client): Promise<Outcome<string>> => {
@@ -120,8 +139,19 @@ export class SalesService {
           return { ok: true, value: input.clientSaleId };
         }
 
-        // Session de caisse de l'auteur, sur ce poste (ADR-0011).
-        const cashSessionId = await requireOpenCashSession(client, auth);
+        // Session de caisse de l'auteur, sur ce poste (ADR-0011) ; au back-office, la caisse
+        // ouverte choisie par le décideur.
+        let cashSessionId: string;
+        if (res) {
+          const open = await client.query(
+            `SELECT id FROM cash_sessions WHERE id = $1 AND status = 'open' FOR SHARE`,
+            [res.cashSessionId],
+          );
+          if (!open.rowCount) throw new ConflictError('Cette caisse n’est plus ouverte');
+          cashSessionId = res.cashSessionId;
+        } else {
+          cashSessionId = await requireOpenCashSession(client, auth);
+        }
 
         // Produits : actifs, au prix affiché.
         const productIds = [...new Set(input.lines.map((l) => l.productId))];
@@ -169,8 +199,8 @@ export class SalesService {
           } catch (e) {
             throw new ValidationError((e as Error).message);
           }
-          let approvedBy: string | null = null;
-          if (!auth.isOwner) {
+          let approvedBy: string | null = res ? res.decider.userId : null;
+          if (!auth.isOwner && !res) {
             const opts = {
               amountXof,
               defaultSecondApprovalAboveXof: settings.discountAboveXof,
@@ -263,7 +293,17 @@ export class SalesService {
         // Ordonnance : le caissier habilité valide lui-même, sinon un pharmacien co-signe.
         let validatedBy: string | null = null;
         const prescriptionLines = input.lines.filter((l) => needsPrescription(l.productId));
-        if (prescriptionLines.length) {
+        if (prescriptionLines.length && res) {
+          const can =
+            res.decider.isOwner ||
+            (await this.perms.check(res.decider, 'sales', 'validate')).allowed;
+          if (!can) {
+            throw new ForbiddenError(
+              'Vente avec ordonnance : seule une personne habilitée à valider les ordonnances peut l’enregistrer',
+            );
+          }
+          validatedBy = res.decider.userId;
+        } else if (prescriptionLines.length) {
           const result = await this.approver(client, auth, {
             module: 'sales',
             approver: input.prescription?.approver ?? null,
@@ -296,7 +336,8 @@ export class SalesService {
           [productIds],
         );
         const today = dakarToday();
-        const picks = input.lines.map((line) => {
+        const picks: NonNullable<ReturnType<typeof pickFefo>>[] = [];
+        for (const line of input.lines) {
           const lots = balances
             .filter((b) => b.product_id === line.productId)
             .map((b) => ({
@@ -307,17 +348,51 @@ export class SalesService {
                   : b.expires_on.toISOString().slice(0, 10),
               quantity: Number(b.quantity),
             }));
-          const pick = pickFefo(lots, line.quantity, today);
+          let pick = pickFefo(lots, line.quantity, today);
+          const usable = lots
+            .filter((l) => l.expiresOn >= today)
+            .reduce((s, l) => s + l.quantity, 0);
+          const name = byId.get(line.productId)!.name;
+          if (!pick && res?.coverShortage) {
+            // La boîte a été remise : le manque est couvert sur le lot valide le plus proche.
+            const { rows: valid } = await client.query<{ id: string; expires_on: Date | string }>(
+              `SELECT id, expires_on FROM lots WHERE product_id = $1 AND expires_on >= $2
+               ORDER BY expires_on, id LIMIT 1`,
+              [line.productId, today],
+            );
+            const lot = valid[0];
+            if (!lot) {
+              throw new ConflictError(
+                `Aucun lot valide de « ${name} » : enregistrez d’abord le lot (réception), puis recommencez`,
+              );
+            }
+            const missing = line.quantity - usable;
+            await res.coverShortage(client, {
+              productId: line.productId,
+              productName: name,
+              lotId: lot.id,
+              missing,
+            });
+            const existing = lots.find((l) => l.lotId === lot.id);
+            if (existing) existing.quantity += missing;
+            else
+              lots.push({
+                lotId: lot.id,
+                expiresOn:
+                  typeof lot.expires_on === 'string'
+                    ? lot.expires_on.slice(0, 10)
+                    : lot.expires_on.toISOString().slice(0, 10),
+                quantity: missing,
+              });
+            pick = pickFefo(lots, line.quantity, today);
+          }
           if (!pick) {
-            const usable = lots
-              .filter((l) => l.expiresOn >= today)
-              .reduce((s, l) => s + l.quantity, 0);
             throw new StockConflictError(
-              `Stock insuffisant pour « ${byId.get(line.productId)!.name} » : ${usable} disponible(s) hors lots périmés`,
+              `Stock insuffisant pour « ${name} » : ${usable} disponible(s) hors lots périmés`,
             );
           }
-          return pick;
-        });
+          picks.push(pick);
+        }
 
         const op = {
           ...governanceOp(auth, 'sale.create', {
@@ -351,6 +426,10 @@ export class SalesService {
           amountXof: total,
           ...(offline ? { localTs: offline.at } : {}),
         };
+        if (res) {
+          // Qui a décidé d'enregistrer la vente hors-ligne figure au journal (ADR-0024).
+          op.payload = { ...op.payload, resolvedBy: res.decider.userId };
+        }
         await this.journal.appendWith(client, auth.tenantId, op);
 
         const { rows: seq } = await client.query<{ next: string }>(
@@ -439,6 +518,7 @@ export class SalesService {
             [op.id, auth.tenantId, input.customerId, pay.credit, cashSessionId, auth.userId, now()],
           );
         }
+        if (res) await res.after(client);
         return { ok: true, value: op.id };
       },
     );

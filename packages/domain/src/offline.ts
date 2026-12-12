@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { SyncStatus } from './operation';
+import type { PaymentMethod } from './sales';
 import { saleInputSchema } from './sales';
 
 /**
@@ -64,3 +65,94 @@ export function offlineSaleProblem(v: {
 export type OfflineSyncResult =
   | { status: 'confirmed'; saleId: string; saleNo: number }
   | { status: 'conflict' | 'rejected'; saleId: string; code: string; message: string };
+
+// --- Résolution au back-office (2e lot du S10, ADR-0024) -----------------------------------
+
+/**
+ * Décisions de la titulaire (2026-12-12) : le titulaire, ou une personne ayant le droit
+ * « Ventes hors-ligne — Valider », décide ; jamais la personne qui a fait la vente.
+ * - Enregistrer : au nom du caissier, dans sa caisse d'origine si elle est encore ouverte, sinon
+ *   dans une caisse ouverte choisie. Conflit de stock : une régularisation d'entrée tracée couvre
+ *   le manque (la boîte a bien été remise). Ordonnance : seulement par qui peut la valider.
+ * - Rejeter : motif obligatoire ; l'argent encaissé reste « encaissé hors-ligne non enregistré »
+ *   dans la caisse d'origine et le rapport de journée, pour expliquer l'écart.
+ */
+export const OFFLINE_DECISIONS = ['recorded', 'rejected'] as const;
+export type OfflineDecision = (typeof OFFLINE_DECISIONS)[number];
+
+export const OFFLINE_DECISION_LABELS: Record<OfflineDecision, string> = {
+  recorded: 'Enregistrée au back-office',
+  rejected: 'Rejetée au back-office',
+};
+
+export const offlineRecordSchema = z
+  .object({
+    /** Caisse ouverte où enregistrer la vente ; `null` : la caisse d'origine. */
+    cashSessionId: z.string().uuid().nullable().default(null),
+    note: z.string().trim().max(300).nullable().default(null),
+  })
+  .strict();
+export type OfflineRecordInput = z.infer<typeof offlineRecordSchema>;
+
+export const offlineRejectSchema = z
+  .object({
+    reason: z.string().trim().min(3, 'Motif obligatoire (3 caractères au moins)').max(300),
+  })
+  .strict();
+export type OfflineRejectInput = z.infer<typeof offlineRejectSchema>;
+
+/** Montant encaissé au comptoir pour une vente hors-ligne, et sa part en espèces. */
+export function offlineSaleAmounts(payments: { method: PaymentMethod; amountXof: number }[]): {
+  totalXof: number;
+  cashXof: number;
+} {
+  let totalXof = 0;
+  let cashXof = 0;
+  for (const p of payments) {
+    totalXof += p.amountXof;
+    if (p.method === 'cash') cashXof += p.amountXof;
+  }
+  return { totalXof, cashXof };
+}
+
+/** Manque de stock à couvrir pour enregistrer une vente en conflit. */
+export function stockShortage(wanted: number, usable: number): number {
+  return Math.max(0, wanted - Math.max(0, usable));
+}
+
+/** Vente hors-ligne qui n'a pas pu être enregistrée, telle que montrée au back-office. */
+export interface OfflineIssueView {
+  id: string;
+  status: 'conflict' | 'rejected';
+  code: string;
+  message: string;
+  clientCreatedAt: string;
+  receivedAt: string;
+  userId: string;
+  userName: string;
+  deviceName: string;
+  totalXof: number;
+  cashXof: number;
+  payments: { method: PaymentMethod; amountXof: number; reference: string | null }[];
+  lines: {
+    productId: string;
+    productName: string;
+    quantity: number;
+    unitPriceXof: number;
+    prescriptionRequired: boolean;
+    /** Stock vendable aujourd'hui (hors lots périmés). */
+    usableNow: number;
+    shortage: number;
+  }[];
+  hasDiscount: boolean;
+  /** Caisse où l'argent a été encaissé (session ouverte à l'heure de la vente, sur ce poste). */
+  origin: { cashSessionId: string; drawerName: string; open: boolean } | null;
+  decision: {
+    decision: OfflineDecision;
+    reason: string | null;
+    decidedByName: string;
+    decidedAt: string;
+    saleNo: number | null;
+    adjusted: boolean;
+  } | null;
+}

@@ -13,7 +13,8 @@ export type ScreenId =
   | 'customers'
   | 'day'
   | 'anomalies'
-  | 'validations';
+  | 'validations'
+  | 'offline';
 
 export interface NavItem {
   label: string;
@@ -104,6 +105,15 @@ export const MODULES: NavItem[] = [
       { module: 'stock', action: 'validate' },
       { module: 'stock', action: 'create' },
       { module: 'settings', action: 'configure' },
+    ],
+  },
+  {
+    label: 'Ventes hors-ligne',
+    sprint: 'S10',
+    screen: 'offline',
+    requires: [
+      { module: 'offline_sales', action: 'view' },
+      { module: 'offline_sales', action: 'validate' },
     ],
   },
   {

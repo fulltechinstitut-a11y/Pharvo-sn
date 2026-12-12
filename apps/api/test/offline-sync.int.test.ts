@@ -36,6 +36,9 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
   let amox: string;
   /** Poste de caisse : celui de l'amorçage est un poste de back-office. */
   let pos: { id: string; secret: string };
+  let conflictId: string;
+  let rxId: string;
+  let noRightId: string;
 
   const realNow = Date.now.bind(Date);
   let offset = 0;
@@ -102,7 +105,8 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
 
   const offlineSale = (userId: string, productId: string, qty: number, price: number) => ({
     userId,
-    clientCreatedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    // Peu après l'ouverture de la caisse : la vente lui est rattachée (ADR-0024).
+    clientCreatedAt: new Date(Date.now() - 60_000).toISOString(),
     sale: {
       clientSaleId: randomUUID(),
       lines: [{ productId, quantity: qty, unitPriceXof: price }],
@@ -257,6 +261,7 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
     );
     expect(online.status).toBe(201);
     const body = offlineSale(cashierId, last, 1, 2_000);
+    conflictId = body.sale.clientSaleId;
     const r = await sync(body);
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ status: 'conflict', code: 'stock_conflict' });
@@ -279,6 +284,8 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
     expect(rx.body).toMatchObject({ status: 'rejected', code: 'approval_required' });
     const noRight = await sync(offlineSale(helperId, vitc, 1, 1_100));
     expect(noRight.body).toMatchObject({ status: 'rejected', code: 'forbidden' });
+    rxId = rx.body.saleId as string;
+    noRightId = noRight.body.saleId as string;
     const noSession = await sync(offlineSale(ownerId, vitc, 1, 1_100));
     expect(noSession.body).toMatchObject({ status: 'rejected', code: 'cash_session_required' });
   });
@@ -288,5 +295,139 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
     const credit = offlineSale(cashierId, vitc, 1, 1_100);
     credit.sale = { ...credit.sale, customerId: randomUUID() } as never;
     expect((await sync(credit)).status).toBe(400);
+  });
+
+  describe('résolution au back-office (ADR-0024)', () => {
+    let decider: string;
+    let cashierSession: string;
+    const offlineTotals = async () =>
+      (await call('GET', '/cash/sessions/current', undefined, cashier)).body.totals as {
+        expectedCashXof: number;
+        offlineUnrecorded: { count: number; totalXof: number; cashXof: number };
+      };
+
+    beforeAll(async () => {
+      decider = await employee(
+        'awa.diop',
+        'Awa Diop',
+        await role('Résolution hors-ligne', [{ module: 'offline_sales', action: 'validate' }]),
+      );
+      cashierSession = (await call('GET', '/cash/sessions/current', undefined, cashier)).body
+        .id as string;
+    });
+
+    it('liste les ventes à résoudre, avec le manque et la caisse d’origine', async () => {
+      expect((await call('GET', '/offline-sales', undefined, cashier)).status).toBe(403);
+      const r = await call('GET', '/offline-sales?status=pending', undefined, decider);
+      expect(r.status).toBe(200);
+      const issues = r.body.issues as unknown as {
+        id: string;
+        lines: { shortage: number }[];
+        origin: { cashSessionId: string; open: boolean } | null;
+      }[];
+      const conflict = issues.find((x) => x.id === conflictId)!;
+      expect(conflict.lines[0]!.shortage).toBe(1);
+      expect(conflict.origin).toMatchObject({ cashSessionId: cashierSession, open: true });
+      expect(issues.find((x) => x.id === noRightId)!.origin).toBeNull();
+      // Encaissé dans la caisse du caissier mais non enregistré : conflit + ordonnance.
+      expect((await offlineTotals()).offlineUnrecorded).toEqual({
+        count: 2,
+        totalXof: 5_000,
+        cashXof: 5_000,
+      });
+    });
+
+    it('conflit : régularise le manque et enregistre au nom du caissier, une seule fois', async () => {
+      expect((await call('POST', `/offline-sales/${conflictId}/record`, {}, cashier)).status).toBe(
+        403,
+      );
+      const before = await offlineTotals();
+      const r = await call('POST', `/offline-sales/${conflictId}/record`, {}, decider);
+      expect(r.status).toBe(200);
+      expect(r.body.decision).toMatchObject({ decision: 'recorded', adjusted: true });
+      const saleNo = (r.body.decision as { saleNo: number }).saleNo;
+      expect(saleNo).toBeGreaterThan(0);
+
+      const after = await offlineTotals();
+      expect(after.expectedCashXof).toBe(before.expectedCashXof + 2_000);
+      expect(after.offlineUnrecorded.count).toBe(1);
+
+      const sale = await db.withTenant(a.tenantId, (c) =>
+        c.query<{ created_by: string; offline_at: Date }>(
+          'SELECT created_by, offline_at FROM sales WHERE id = $1',
+          [conflictId],
+        ),
+      );
+      expect(sale.rows[0]!.created_by).toBe(cashierId);
+      const adj = await db.withTenant(a.tenantId, (c) =>
+        c.query<{ n: string }>(
+          `SELECT count(*) AS n FROM stock_movements WHERE product_id = $1 AND type = 'adjustment'`,
+          [last],
+        ),
+      );
+      expect(adj.rows[0]!.n).toBe('1');
+
+      // Le poste apprend la décision par le même envoi.
+      const again = await sync({
+        userId: cashierId,
+        clientCreatedAt: new Date().toISOString(),
+        sale: {
+          clientSaleId: conflictId,
+          lines: [{ productId: last, quantity: 1, unitPriceXof: 2_000 }],
+          payments: [{ method: 'cash', amountXof: 2_000 }],
+        },
+      });
+      expect(again.body).toEqual({ status: 'confirmed', saleId: conflictId, saleNo });
+      expect((await call('POST', `/offline-sales/${conflictId}/record`, {}, decider)).status).toBe(
+        409,
+      );
+    });
+
+    it('ordonnance : seul qui peut la valider l’enregistre ; sinon rejet motivé', async () => {
+      const denied = await call('POST', `/offline-sales/${rxId}/record`, {}, decider);
+      expect(denied.status).toBe(403);
+      expect(
+        (await call('POST', `/offline-sales/${rxId}/reject`, { reason: '' }, decider)).status,
+      ).toBe(400);
+      const r = await call(
+        'POST',
+        `/offline-sales/${rxId}/reject`,
+        { reason: 'Client remboursé au comptoir' },
+        decider,
+      );
+      expect(r.status).toBe(200);
+      expect(r.body.decision).toMatchObject({ decision: 'rejected', saleNo: null });
+      // L'argent reste à justifier dans la caisse d'origine.
+      expect((await offlineTotals()).offlineUnrecorded).toEqual({
+        count: 1,
+        totalXof: 3_000,
+        cashXof: 3_000,
+      });
+      const day = (await call('GET', '/cash/day-report', undefined, owner)).body.offlineSales;
+      expect(day).toMatchObject({ unrecordedCount: 1, unrecordedCashXof: 3_000 });
+    });
+
+    it('sans caisse d’origine : enregistre dans une caisse ouverte choisie', async () => {
+      const missing = await call('POST', `/offline-sales/${noRightId}/record`, {}, decider);
+      expect(missing.status).toBe(400);
+      const r = await call(
+        'POST',
+        `/offline-sales/${noRightId}/record`,
+        { cashSessionId: cashierSession, note: 'Argent remis dans la caisse 1' },
+        decider,
+      );
+      expect(r.status).toBe(200);
+      const sale = await db.withTenant(a.tenantId, (c) =>
+        c.query<{ created_by: string; cash_session_id: string }>(
+          'SELECT created_by, cash_session_id FROM sales WHERE id = $1',
+          [noRightId],
+        ),
+      );
+      expect(sale.rows[0]).toEqual({ created_by: helperId, cash_session_id: cashierSession });
+      const pending = await call('GET', '/offline-sales?status=pending', undefined, decider);
+      expect((pending.body.issues as unknown as { id: string }[]).map((x) => x.id)).not.toContain(
+        noRightId,
+      );
+    });
   });
 });
