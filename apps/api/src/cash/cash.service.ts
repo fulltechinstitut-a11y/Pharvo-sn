@@ -618,7 +618,7 @@ export class CashService {
       amount: string;
     }>(
       `SELECT s.cash_session_id AS id, p.method, sum(p.amount_xof) AS amount
-       FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+       FROM sale_payments_effective p JOIN sales s ON s.id = p.sale_id
        WHERE s.cash_session_id = ANY($1::uuid[])
        GROUP BY s.cash_session_id, p.method`,
       [ids],

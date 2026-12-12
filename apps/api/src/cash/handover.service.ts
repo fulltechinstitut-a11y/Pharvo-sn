@@ -452,7 +452,7 @@ export class HandoverService {
       );
       const { rows: pays } = await client.query<{ method: PaymentMethod; amount: string }>(
         `SELECT p.method, sum(p.amount_xof) AS amount
-         FROM sale_payments p JOIN sales s ON s.id = p.sale_id
+         FROM sale_payments_effective p JOIN sales s ON s.id = p.sale_id
          WHERE s.created_at >= $1 AND s.created_at < $2 GROUP BY p.method`,
         [from, to],
       );

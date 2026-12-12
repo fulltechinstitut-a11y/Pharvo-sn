@@ -25,6 +25,7 @@ import { RelayReminder } from './Relay';
 import { ReversalDialog } from './Reversal';
 import { SaleScreen } from './Sale';
 import { CashMovementDialog } from './CashMovement';
+import { PaymentCorrectionDialog } from './PaymentCorrection';
 
 /**
  * Première ouverture : le titulaire ajoute ce poste de caisse avec SON identifiant, son mot de
@@ -525,6 +526,7 @@ export function Home({
   const [repaying, setRepaying] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [handingOver, setHandingOver] = useState(false);
   const [handedOver, setHandedOver] = useState<Handover | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -553,6 +555,7 @@ export function Home({
   const canReverse = has('cancellation', 'cancel');
   const canDiscount = has('discount_price', 'cancel') || has('discount_price', 'validate');
   const canMoveCash = has('cash_movement', 'create');
+  const canCorrectPayment = has('payment_correction', 'create');
 
   const reloadSession = useCallback(() => {
     void get<CashSession | undefined>('/cash/sessions/current')
@@ -637,6 +640,15 @@ export function Home({
                 Entrée / sortie de caisse
               </Button>
             )}
+            {canCorrectPayment && (
+              <Button
+                variant="secondary"
+                className="mt-2 w-full"
+                onClick={() => setCorrecting(true)}
+              >
+                Corriger un moyen de paiement
+              </Button>
+            )}
           </div>
         )}
         <div>
@@ -685,6 +697,9 @@ export function Home({
       </aside>
       {repaying && <RepaymentDialog onClose={() => setRepaying(false)} onRepaid={reloadSession} />}
       {reversing && <ReversalDialog onClose={() => setReversing(false)} onDone={reloadSession} />}
+      {correcting && (
+        <PaymentCorrectionDialog onClose={() => setCorrecting(false)} onDone={reloadSession} />
+      )}
       {moving && session && (
         <CashMovementDialog
           availableXof={session.totals.expectedCashXof}

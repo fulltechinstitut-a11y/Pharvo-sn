@@ -604,7 +604,7 @@ export class SalesService {
       amount_xof: string;
       reference: string | null;
     }>(
-      `SELECT sale_id, method, amount_xof, reference FROM sale_payments
+      `SELECT sale_id, method, amount_xof, reference FROM sale_payments_effective
        WHERE sale_id = ANY($1::uuid[])
        ORDER BY array_position(ARRAY['cash','wave','orange_money','card','credit'], method)`,
       [ids],

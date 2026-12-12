@@ -233,6 +233,6 @@ export const FAQ = [
   },
   {
     q: 'Où en est PHARVO aujourd’hui ?',
-    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes, les shifts et heures de relais, le suivi des écarts de caisse, le rapport de journée par shift, ainsi que l’annulation et le remboursement de ticket, les remises, les changements de prix et les entrées et sorties de caisse avec double validation sont opérationnels. Le tiers payant, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
+    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes, les shifts et heures de relais, le suivi des écarts de caisse, le rapport de journée par shift, ainsi que l’annulation et le remboursement de ticket, les remises, les changements de prix, les entrées et sorties de caisse et la correction du moyen de paiement avec double validation sont opérationnels. Le tiers payant, le fonctionnement hors ligne et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
   },
 ];

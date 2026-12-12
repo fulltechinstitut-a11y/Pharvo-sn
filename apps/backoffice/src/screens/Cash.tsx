@@ -11,6 +11,7 @@ import { get, post } from '../api';
 import { useSession } from '../session';
 import { CashMovementSettingsCard, CashMovementsSection } from './CashMovements';
 import { RecentHandovers } from './Handovers';
+import { PaymentCorrectionSettingsCard, PaymentCorrectionsSection } from './PaymentCorrections';
 import { ShiftsSetting } from './Shifts';
 import {
   Badge,
@@ -77,6 +78,8 @@ export function CashScreen() {
   const canConfigure = can('settings', 'configure');
   const canSeeMovements =
     canView || can('cash_movement', 'view') || can('cash_movement', 'validate');
+  const canSeeCorrections =
+    canView || can('payment_correction', 'view') || can('payment_correction', 'validate');
   const open = useResource(
     () => (canView ? get<CashSession[]>('/cash/sessions?status=open') : Promise.resolve([])),
     [canView],
@@ -216,11 +219,13 @@ export function CashScreen() {
 
       {canView && <RecentHandovers />}
       {canSeeMovements && <CashMovementsSection />}
+      {canSeeCorrections && <PaymentCorrectionsSection />}
 
       <DrawersSection drawers={drawers} canConfigure={canConfigure} />
       {canConfigure && <LockSetting />}
       {canConfigure && <ShiftsSetting />}
       {canConfigure && <CashMovementSettingsCard />}
+      {canConfigure && <PaymentCorrectionSettingsCard />}
     </>
   );
 }

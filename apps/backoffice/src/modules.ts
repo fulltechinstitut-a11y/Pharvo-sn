@@ -61,6 +61,8 @@ export const MODULES: NavItem[] = [
       { module: 'cash_session', action: 'view' },
       { module: 'cash_movement', action: 'view' },
       { module: 'cash_movement', action: 'validate' },
+      { module: 'payment_correction', action: 'view' },
+      { module: 'payment_correction', action: 'validate' },
       { module: 'settings', action: 'configure' },
     ],
   },

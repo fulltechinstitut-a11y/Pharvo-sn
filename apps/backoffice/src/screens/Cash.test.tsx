@@ -69,6 +69,23 @@ const ROUTES: Record<string, unknown> = {
       createdAt: '2026-12-09T10:00:00.000Z',
     },
   ],
+  '/payment-corrections?limit=50': [
+    {
+      id: 'c1',
+      saleNo: 42,
+      fromMethod: 'cash',
+      toMethod: 'wave',
+      amountXof: 3_000,
+      reference: 'WV-1',
+      reason: 'Erreur de saisie du moyen',
+      comment: null,
+      createdByName: 'Ibou Diallo',
+      approvedByName: 'Awa Diop',
+      drawerName: 'Caisse 1',
+      createdAt: '2026-12-12T10:00:00.000Z',
+    },
+  ],
+  '/payment-corrections/settings': { reasons: ['Erreur de saisie du moyen', 'Autre'] },
   '/cash/movements/settings': {
     outAboveXof: 5_000,
     reasons: {
@@ -145,7 +162,7 @@ describe('écran Caisses et sessions', () => {
   it('montre les mouvements de caisse et laisse le titulaire régler le seuil', async () => {
     const posts = renderAs(true);
     expect(await screen.findByText('Dépôt au coffre')).toBeTruthy();
-    expect(screen.getByText(/validé par Awa Diop/)).toBeTruthy();
+    expect(screen.getAllByText(/validé par Awa Diop/).length).toBeGreaterThan(0);
     expect(screen.getByText(/−15\s000 F/)).toBeTruthy();
     const above = await screen.findByLabelText(
       'Sortie ou dépôt : seconde validation au-delà de (F CFA)',
@@ -171,5 +188,21 @@ describe('écran Caisses et sessions', () => {
     renderAs(false, [{ module: 'cash_movement', action: 'validate' }]);
     expect(await screen.findByText('Dépôt au coffre')).toBeTruthy();
     expect(screen.queryByText('Règles des entrées et sorties de caisse')).toBeNull();
+  });
+
+  it('montre les corrections de moyen de paiement et leurs motifs', async () => {
+    const posts = renderAs(true);
+    expect(await screen.findByText(/Ticket n° 42 : Espèces → Wave \(réf\. WV-1\)/)).toBeTruthy();
+    const reasons = await screen.findByLabelText(/^Motifs de correction proposés/);
+    await waitFor(() =>
+      expect((reasons as HTMLTextAreaElement).value).toBe('Erreur de saisie du moyen\nAutre'),
+    );
+    fireEvent.change(reasons, { target: { value: 'Erreur de saisie du moyen\nAutre\nTest' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les motifs de correction' }));
+    await waitFor(() =>
+      expect(posts.find((p) => p.url === '/api/payment-corrections/settings')?.body).toEqual({
+        reasons: ['Erreur de saisie du moyen', 'Autre', 'Test'],
+      }),
+    );
   });
 });
