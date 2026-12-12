@@ -14,5 +14,6 @@ import { SalesService } from './sales.service';
   imports: [JournalModule, IdentityModule, PricingModule, CatalogModule],
   controllers: [SalesController, OfflineSyncController, OfflineIssuesController],
   providers: [SalesService, OfflineSyncService, OfflineIssuesService],
+  exports: [SalesService],
 })
 export class SalesModule {}

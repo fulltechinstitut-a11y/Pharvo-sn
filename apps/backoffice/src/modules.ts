@@ -14,7 +14,8 @@ export type ScreenId =
   | 'day'
   | 'anomalies'
   | 'validations'
-  | 'offline';
+  | 'offline'
+  | 'dashboard';
 
 export interface NavItem {
   label: string;
@@ -28,7 +29,12 @@ export interface NavItem {
 
 /** Modules du back-office (PRD §17) et sprint de livraison prévu. */
 export const MODULES: NavItem[] = [
-  { label: 'Tableau de bord', sprint: 'S11' },
+  {
+    label: 'Tableau de bord',
+    sprint: 'S11',
+    screen: 'dashboard',
+    requires: [{ module: 'reports', action: 'view' }],
+  },
   { label: 'Investigation', sprint: 'S11' },
   {
     label: 'Utilisateurs',

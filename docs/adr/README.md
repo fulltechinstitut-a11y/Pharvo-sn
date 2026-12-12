@@ -29,4 +29,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0022](0022-regularisation-stock.md)          | Régularisation de stock et casse avec seconde validation            | proposée                            |
 | [0023](0023-vente-hors-ligne.md)              | Vente hors-ligne et synchronisation (1er lot du S10)                | proposée                            |
 | [0024](0024-resolution-ventes-hors-ligne.md)  | Résolution des ventes hors-ligne au back-office (2e lot du S10)     | proposée                            |
+| [0025](0025-tableau-de-bord.md)               | Tableau de bord gérant et détail en trois clics (1er lot du S11)    | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

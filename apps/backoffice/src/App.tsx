@@ -5,6 +5,7 @@ import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
 import { AnomaliesScreen } from './screens/Anomalies';
 import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
+import { DashboardScreen } from './screens/Dashboard';
 import { DayReportScreen } from './screens/DayReport';
 import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
@@ -42,6 +43,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   anomalies: AnomaliesScreen,
   validations: ValidationsScreen,
   offline: OfflineSalesScreen,
+  dashboard: DashboardScreen,
 };
 
 export function App() {
