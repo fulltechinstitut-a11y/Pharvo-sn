@@ -736,6 +736,35 @@ export class AuthService {
     if (!outcome.ok) throw outcome.error;
   }
 
+  /**
+   * Poste de caisse authentifié par sa clé secrète, sans session de personne : envoi de la file
+   * hors-ligne (ADR-0023). Tout refus est journalisé.
+   */
+  async authenticatePosDevice(
+    deviceId: string,
+    deviceSecret: string,
+    meta: RequestMeta,
+  ): Promise<{ id: string; tenantId: string }> {
+    const device = await this.resolveDevice(deviceId);
+    const ok =
+      device !== null &&
+      device.status === 'active' &&
+      device.kind === 'pos' &&
+      safeEqualHex(device.secretHash, sha256Hex(deviceSecret));
+    if (!ok) {
+      if (device) {
+        await this.accessLog.record(device.tenantId, {
+          event: 'sync.device_refused',
+          deviceId,
+          ip: meta.ip,
+          detail: { deviceStatus: device.status, kind: device.kind },
+        });
+      }
+      throw new UnauthorizedError('Poste non autorisé', 'device_not_authorized');
+    }
+    return { id: device.id, tenantId: device.tenantId };
+  }
+
   // --- Accès aux données --------------------------------------------------------------------
 
   /** Lecture plateforme : le poste désigne l'officine avant toute authentification. */

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { setUnauthorizedHandler, tokenStore } from './api';
 import { closeSession, type Cashier } from './cashier';
 import { deviceStore } from './device';
+import { startOutboxSync } from './offline/outbox';
+import { useOnlineStatus } from './useOnlineStatus';
 import { DeviceSetup, Home, Locked, Login, MfaStep } from './screens';
 import { StatusBar } from './StatusBar';
 import { Button } from './ui';
@@ -28,6 +30,17 @@ export function App({ lockAfterMs }: { lockAfterMs?: number }) {
     await closeSession();
     setPhase({ name: 'locked', cashier });
   }, []);
+
+  // Envoi automatique des ventes hors-ligne par le poste (ADR-0023).
+  useEffect(() => startOutboxSync(), []);
+
+  // Internet revient pendant une session ouverte hors-ligne : la personne se reconnecte en ligne.
+  const online = useOnlineStatus();
+  useEffect(() => {
+    if (online && phase.name === 'open' && phase.cashier.offline) {
+      setPhase({ name: 'locked', cashier: { ...phase.cashier, offline: false } });
+    }
+  }, [online, phase]);
 
   const switchCashier = useCallback(async () => {
     await closeSession();
@@ -59,6 +72,7 @@ export function App({ lockAfterMs }: { lockAfterMs?: number }) {
           {phase.name === 'open' ? (
             <>
               Caissier : <strong>{phase.cashier.fullName}</strong>
+              {phase.cashier.offline ? ' (hors-ligne)' : ''}
             </>
           ) : phase.name === 'locked' ? (
             'Poste verrouillé'
