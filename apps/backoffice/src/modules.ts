@@ -15,7 +15,8 @@ export type ScreenId =
   | 'anomalies'
   | 'validations'
   | 'offline'
-  | 'dashboard';
+  | 'dashboard'
+  | 'investigation';
 
 export interface NavItem {
   label: string;
@@ -35,7 +36,12 @@ export const MODULES: NavItem[] = [
     screen: 'dashboard',
     requires: [{ module: 'reports', action: 'view' }],
   },
-  { label: 'Investigation', sprint: 'S11' },
+  {
+    label: 'Investigation',
+    sprint: 'S11',
+    screen: 'investigation',
+    requires: [{ module: 'reports', action: 'view' }],
+  },
   {
     label: 'Utilisateurs',
     sprint: 'S2',

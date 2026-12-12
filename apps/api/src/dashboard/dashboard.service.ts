@@ -21,8 +21,9 @@ import { NotFoundError } from '../common/errors';
 import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
 import { SalesService, type SaleView } from '../sales/sales.service';
+import { BY, scopeAuthors, type DashboardScope } from './scope';
 
-export type DashboardScope = 'all' | 'team' | 'own';
+export type { DashboardScope } from './scope';
 
 interface Period {
   kind: DashboardPeriodKind;
@@ -35,9 +36,6 @@ interface Period {
 
 /** Lignes de détail : au plus autant, les plus récentes d'abord. */
 const ITEMS_LIMIT = 500;
-
-/** Filtre « auteurs » : `NULL` = toute l'officine. */
-const BY = (col: string, n: number) => `($${n}::uuid[] IS NULL OR ${col} = ANY($${n}::uuid[]))`;
 
 const OPEN_ANOMALY = `NOT EXISTS (SELECT 1 FROM cash_anomaly_events e
   WHERE e.anomaly_id = a.id AND e.kind = 'resolution')`;
@@ -102,25 +100,6 @@ export class DashboardService {
     return { kind, day: d, ...dashboardPeriod(kind, d, shifts) };
   }
 
-  /** Personnes dont on voit les opérations ; `null` : toute l'officine. */
-  private async authors(
-    client: PoolClient,
-    auth: AuthContext,
-    scope: DashboardScope,
-  ): Promise<string[] | null> {
-    if (scope === 'all') return null;
-    if (scope === 'own') return [auth.userId];
-    const { rows } = await client.query<{ user_id: string }>(
-      `SELECT DISTINCT m.user_id FROM group_memberships m
-       WHERE m.starts_at <= $2 AND (m.ends_at IS NULL OR m.ends_at > $2)
-         AND m.group_id IN (SELECT x.group_id FROM group_memberships x
-                            WHERE x.user_id = $1 AND x.is_lead AND x.starts_at <= $2
-                              AND (x.ends_at IS NULL OR x.ends_at > $2))`,
-      [auth.userId, now()],
-    );
-    return [...new Set([auth.userId, ...rows.map((r) => r.user_id)])];
-  }
-
   async view(
     auth: AuthContext,
     scope: DashboardScope,
@@ -129,7 +108,7 @@ export class DashboardService {
   ): Promise<DashboardView> {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const p = await this.period(client, kind, day);
-      const who = await this.authors(client, auth, scope);
+      const who = await scopeAuthors(client, auth, scope);
       const at = now();
       const range = [p.from, p.to, who];
       const one = async (sql: string, params: unknown[] = range) =>
@@ -411,7 +390,7 @@ export class DashboardService {
   ): Promise<DrillRow[]> {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const p = await this.period(client, kind, day);
-      const who = await this.authors(client, auth, scope);
+      const who = await scopeAuthors(client, auth, scope);
       const range = [p.from, p.to, who, ITEMS_LIMIT];
       const rows = async (sql: string, params: unknown[] = range) =>
         (await client.query<ItemRow>(sql, params)).rows;
@@ -599,7 +578,7 @@ export class DashboardService {
   /** Troisième clic : une opération, son auteur, son poste, ses heures et son historique. */
   async operation(auth: AuthContext, scope: DashboardScope, id: string): Promise<OperationDetail> {
     const detail = await this.db.withTenant(auth.tenantId, async (client) => {
-      const who = await this.authors(client, auth, scope);
+      const who = await scopeAuthors(client, auth, scope);
       const { rows } = await client.query<{
         id: string;
         type: string;

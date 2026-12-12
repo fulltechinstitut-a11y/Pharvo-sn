@@ -395,7 +395,7 @@ function ItemsModal({
   );
 }
 
-function RefDetail({
+export function RefDetail({
   target,
   onOpen,
   onBack,
