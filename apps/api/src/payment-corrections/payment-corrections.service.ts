@@ -284,8 +284,11 @@ export class PaymentCorrectionsService {
           auth,
           'Ouvrez votre caisse avant de corriger un ticket',
         );
-        // Une correction à la fois par ticket : verrou de la vente.
-        await client.query('SELECT id FROM sales WHERE id = $1 FOR UPDATE', [saleId]);
+        // Une correction à la fois par ticket. Verrou applicatif : la table des ventes est figée
+        // (pas de droit UPDATE, donc pas de SELECT … FOR UPDATE).
+        await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+          `payment-correction:${saleId}`,
+        ]);
         const sale = await this.loadSale(client, saleId);
         const why = await this.blocked(
           client,
