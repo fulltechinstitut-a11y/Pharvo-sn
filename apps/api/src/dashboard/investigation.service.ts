@@ -77,6 +77,7 @@ export class InvestigationService {
     auth: AuthContext,
     scope: DashboardScope,
     q: InvestigationQuery,
+    limit: number = INVESTIGATION_LIMIT,
   ): Promise<InvestigationResult> {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const r = await this.range(client, q);
@@ -85,17 +86,17 @@ export class InvestigationService {
       let rows: InvestigationRow[] = [];
       let truncated = false;
       if (sync !== 'pending') {
-        const ops = await this.operations(client, r, who, q);
+        const ops = await this.operations(client, r, who, q, limit);
         rows = ops.rows;
         truncated = ops.truncated;
       }
       const issuesApply =
         (sync === 'all' || sync === 'pending') && !q.preset && !q.productId && !q.method;
       if (issuesApply) {
-        const issues = await this.pendingIssues(client, r, who, q);
+        const issues = await this.pendingIssues(client, r, who, q, limit);
         rows = [...rows, ...issues].sort((a, b) => b.at.localeCompare(a.at));
-        if (rows.length > INVESTIGATION_LIMIT) {
-          rows = rows.slice(0, INVESTIGATION_LIMIT);
+        if (rows.length > limit) {
+          rows = rows.slice(0, limit);
           truncated = true;
         }
       }
@@ -114,8 +115,9 @@ export class InvestigationService {
     r: Range,
     who: string[] | null,
     q: InvestigationQuery,
+    limit: number,
   ): Promise<{ rows: InvestigationRow[]; truncated: boolean }> {
-    const params: unknown[] = [r.from, r.to, who, INVESTIGATION_LIMIT + 1];
+    const params: unknown[] = [r.from, r.to, who, limit + 1];
     const p = (v: unknown) => {
       params.push(v);
       return `$${params.length}`;
@@ -224,10 +226,10 @@ export class InvestigationService {
        ORDER BY o.server_ts DESC LIMIT $4`,
       params,
     );
-    const truncated = rows.length > INVESTIGATION_LIMIT;
+    const truncated = rows.length > limit;
     return {
       truncated,
-      rows: rows.slice(0, INVESTIGATION_LIMIT).map((x) => ({
+      rows: rows.slice(0, limit).map((x) => ({
         ref: { kind: 'operation', id: x.id },
         at: x.at.toISOString(),
         type: x.type,
@@ -252,8 +254,9 @@ export class InvestigationService {
     r: Range,
     who: string[] | null,
     q: InvestigationQuery,
+    limit: number,
   ): Promise<InvestigationRow[]> {
-    const params: unknown[] = [r.from, r.to, who, INVESTIGATION_LIMIT];
+    const params: unknown[] = [r.from, r.to, who, limit];
     const p = (v: unknown) => {
       params.push(v);
       return `$${params.length}`;
