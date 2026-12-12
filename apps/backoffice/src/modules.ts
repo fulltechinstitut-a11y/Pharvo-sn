@@ -16,7 +16,8 @@ export type ScreenId =
   | 'validations'
   | 'offline'
   | 'dashboard'
-  | 'investigation';
+  | 'investigation'
+  | 'inventory';
 
 export interface NavItem {
   label: string;
@@ -146,7 +147,15 @@ export const MODULES: NavItem[] = [
     screen: 'receptions',
     requires: [{ module: 'reception', action: 'view' }],
   },
-  { label: 'Inventaire', sprint: 'S12' },
+  {
+    label: 'Inventaire',
+    sprint: 'S12',
+    screen: 'inventory',
+    requires: [
+      { module: 'stock', action: 'create' },
+      { module: 'stock', action: 'validate' },
+    ],
+  },
   {
     label: 'Historique et accès',
     sprint: 'S3',

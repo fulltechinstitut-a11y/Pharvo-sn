@@ -21,3 +21,4 @@ export * from './offline';
 export * from './dashboard';
 export * from './investigation';
 export * from './exports';
+export * from './inventory';

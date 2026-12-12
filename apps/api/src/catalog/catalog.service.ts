@@ -8,6 +8,7 @@ import {
   type ExpiryStatus,
   type ProductInput,
   type Regulatory,
+  NO_LOCATION,
 } from '@pharvo/domain';
 import type { PoolClient } from 'pg';
 import { ConflictError, NotFoundError, ValidationError } from '../common/errors';
@@ -41,6 +42,8 @@ export interface ProductView {
   id: string;
   name: string;
   presentation: string | null;
+  /** Emplacement physique (zone d’inventaire, ADR-0028). */
+  location: string | null;
   familyId: string | null;
   familyName: string | null;
   salePriceXof: number;
@@ -95,6 +98,7 @@ interface ProductRow {
   id: string;
   name: string;
   presentation: string | null;
+  location: string | null;
   family_id: string | null;
   family_name: string | null;
   sale_price_xof: string;
@@ -120,7 +124,7 @@ const isoDay = (d: Date | string | null): string | null =>
  * $1 = date du jour (Dakar), $2 = seuil d'alerte de péremption en jours.
  */
 const PRODUCT_SELECT = `
-  SELECT p.id, p.name, p.presentation, p.family_id, f.name AS family_name, p.sale_price_xof,
+  SELECT p.id, p.name, p.presentation, p.location, p.family_id, f.name AS family_name, p.sale_price_xof,
          p.min_stock, p.max_stock, p.regulatory, p.status, p.version, p.updated_at,
          (SELECT array_agg(b.code ORDER BY b.created_at) FROM product_barcodes b
             WHERE b.product_id = p.id AND b.removed_at IS NULL) AS barcodes,
@@ -147,6 +151,7 @@ function toProduct(r: ProductRow): ProductView {
     id: r.id,
     name: r.name,
     presentation: r.presentation,
+    location: r.location,
     familyId: r.family_id,
     familyName: r.family_name,
     salePriceXof: Number(r.sale_price_xof),
@@ -384,8 +389,8 @@ export class CatalogService {
       await this.assertFamily(client, input.familyId);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO products (tenant_id, name, presentation, family_id, sale_price_xof,
-           min_stock, max_stock, regulatory, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) RETURNING id`,
+           min_stock, max_stock, regulatory, created_by, updated_by, location)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
         [
           auth.tenantId,
           input.name,
@@ -396,6 +401,7 @@ export class CatalogService {
           input.maxStock,
           JSON.stringify(input.regulatory),
           auth.userId,
+          input.location,
         ],
       );
       const id = rows[0]!.id;
@@ -434,6 +440,9 @@ export class CatalogService {
       if (!lock.rowCount) throw new NotFoundError('Produit introuvable ou archivé');
       const before = await this.getWith(client, id);
       await this.assertFamily(client, input.familyId);
+      if ((input.location ?? null) !== before.location) {
+        await this.assertLocationsNotFrozen(client, [before.location, input.location ?? null]);
+      }
       // Changement de prix (ADR-0019) : au-delà du seuil de variation, l'ancien prix reste en
       // vigueur jusqu'à la validation d'une autre personne habilitée.
       let pendingPriceChange: { requestId: string; newPriceXof: number } | null = null;
@@ -457,7 +466,7 @@ export class CatalogService {
       await client.query(
         `UPDATE products SET name = $2, presentation = $3, family_id = $4, sale_price_xof = $5,
            min_stock = $6, max_stock = $7, regulatory = $8, version = version + 1,
-           updated_at = now(), updated_by = $9
+           updated_at = now(), updated_by = $9, location = $10
          WHERE id = $1`,
         [
           id,
@@ -469,6 +478,7 @@ export class CatalogService {
           input.maxStock,
           JSON.stringify(input.regulatory),
           auth.userId,
+          input.location ?? null,
         ],
       );
       const wanted = new Set(input.barcodes);
@@ -583,6 +593,21 @@ export class CatalogService {
 
   // --- Interne -----------------------------------------------------------------------------
 
+  /** Un produit d'une zone en cours d'inventaire ne change pas d'emplacement (ADR-0028). */
+  private async assertLocationsNotFrozen(
+    client: PoolClient,
+    locations: (string | null)[],
+  ): Promise<void> {
+    const { rows } = await client.query<{ label: string }>(FROZEN_LOCATION_SQL, [
+      locations.map((l) => l ?? NO_LOCATION),
+    ]);
+    if (rows[0]) {
+      throw new ConflictError(
+        `Inventaire « ${rows[0].label} » en cours : l’emplacement du produit ne peut pas changer avant sa clôture`,
+      );
+    }
+  }
+
   private async assertFamily(client: PoolClient, familyId: string | null): Promise<void> {
     if (!familyId) return;
     const { rowCount } = await client.query(
@@ -611,6 +636,13 @@ export class CatalogService {
   }
 }
 
+/** Emplacements (avant / après) qu'un inventaire en cours gèle : le produit ne peut pas changer de zone. */
+const FROZEN_LOCATION_SQL = `
+  SELECT c.label FROM inventory_campaigns c
+  WHERE NOT EXISTS (SELECT 1 FROM inventory_closures x WHERE x.campaign_id = c.id)
+    AND (c.locations IS NULL OR c.locations && $1::text[])
+  LIMIT 1`;
+
 function assertThresholds(input: ProductInput): void {
   const problem = stockThresholdsProblem(input);
   if (problem) throw new ValidationError(problem);
@@ -620,6 +652,7 @@ function snapshot(p: ProductView): Record<string, unknown> {
   return {
     name: p.name,
     presentation: p.presentation,
+    location: p.location,
     familyId: p.familyId,
     salePriceXof: p.salePriceXof,
     minStock: p.minStock,

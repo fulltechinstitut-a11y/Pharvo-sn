@@ -1,5 +1,9 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
+  inventoryCancelSchema,
+  inventoryCountSchema,
+  inventoryOpenSchema,
+  inventoryValidateSchema,
   lotInputSchema,
   MOVEMENT_RULES,
   MOVEMENT_TYPES,
@@ -16,6 +20,7 @@ import { PermissionsService } from '../access/permissions.service';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
 import { CatalogService } from './catalog.service';
+import { InventoryService } from './inventory.service';
 import { StockAdjustmentsService } from './stock-adjustments.service';
 import { StockService } from './stock.service';
 
@@ -275,5 +280,66 @@ export class StockController {
       peek.success ? MOVEMENT_RULES[peek.data.type].action : 'create',
     );
     return this.adjustments.record(auth, parseBody(movementInputSchema, body));
+  }
+}
+
+/**
+ * Inventaire avec gel de zone (S12, ADR-0028). Ouverture, revue, validation et abandon :
+ * stock:validate. Feuille de comptage et comptage (aveugle) : stock:create. Liste : stock:view.
+ */
+@Controller('inventories')
+export class InventoryController {
+  constructor(
+    private readonly inventory: InventoryService,
+    private readonly perms: PermissionsService,
+  ) {}
+
+  @Get()
+  async list(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'stock', 'view');
+    return this.inventory.list(auth);
+  }
+
+  @Get('locations')
+  async locations(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'stock', 'view');
+    return this.inventory.locations(auth);
+  }
+
+  @Post()
+  async open(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'validate');
+    return this.inventory.open(auth, parseBody(inventoryOpenSchema, body));
+  }
+
+  @Get(':id/sheet')
+  async sheet(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    await this.perms.require(auth, 'stock', 'create');
+    return this.inventory.sheet(auth, idParam(id));
+  }
+
+  @Post(':id/counts')
+  async count(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'create');
+    return this.inventory.count(auth, idParam(id), parseBody(inventoryCountSchema, body));
+  }
+
+  @Get(':id/review')
+  async review(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    await this.perms.require(auth, 'stock', 'validate');
+    return this.inventory.review(auth, idParam(id));
+  }
+
+  @Post(':id/validate')
+  async validate(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'validate');
+    return this.inventory.validate(auth, idParam(id), parseBody(inventoryValidateSchema, body));
+  }
+
+  @Post(':id/cancel')
+  async cancel(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'validate');
+    const { reason } = parseBody(inventoryCancelSchema, body);
+    return this.inventory.cancel(auth, idParam(id), reason);
   }
 }

@@ -382,6 +382,11 @@ function ProductFormModal({
   const { can } = useSession();
   const [name, setName] = useState(product?.name ?? '');
   const [presentation, setPresentation] = useState(product?.presentation ?? '');
+  const [location, setLocation] = useState(product?.location ?? '');
+  const knownLocations = useResource(
+    () => get<{ location: string; products: number }[]>('/inventories/locations'),
+    [],
+  );
   const [familyId, setFamilyId] = useState(product?.familyId ?? '');
   const [price, setPrice] = useState(product ? String(product.salePriceXof) : '');
   const [minStock, setMinStock] = useState(product ? String(product.minStock) : '0');
@@ -409,6 +414,7 @@ function ProductFormModal({
     const body = {
       name: name.trim(),
       presentation: presentation.trim() || null,
+      location: location.trim() || null,
       familyId: familyId || null,
       salePriceXof: priceXof,
       minStock: Number(minStock) || 0,
@@ -447,6 +453,21 @@ function ProductFormModal({
             value={presentation}
             onChange={(e) => setPresentation(e.target.value)}
           />
+        </Field>
+        <Field label="Emplacement" hint="Rayon, réserve… : sert de zone d’inventaire.">
+          <input
+            className={inputClass}
+            value={location}
+            list="product-locations"
+            onChange={(e) => setLocation(e.target.value)}
+          />
+          <datalist id="product-locations">
+            {(knownLocations.data ?? [])
+              .filter((l) => l.location)
+              .map((l) => (
+                <option key={l.location} value={l.location} />
+              ))}
+          </datalist>
         </Field>
         <Field label="Famille">
           <select
@@ -611,7 +632,9 @@ function ProductScreen({ id, onBack }: { id: string; onBack: () => void }) {
         <>
           <PageHeader
             title={p.name}
-            subtitle={[p.presentation, p.familyName].filter(Boolean).join(' · ') || undefined}
+            subtitle={
+              [p.presentation, p.familyName, p.location].filter(Boolean).join(' · ') || undefined
+            }
             actions={
               active && (
                 <>
@@ -1087,6 +1110,7 @@ function MovementModal({
 const FIELD_LABELS: Record<string, string> = {
   name: 'nom',
   presentation: 'présentation',
+  location: 'emplacement',
   familyId: 'famille',
   salePriceXof: 'prix',
   minStock: 'stock minimum',

@@ -32,4 +32,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0025](0025-tableau-de-bord.md)               | Tableau de bord gérant et détail en trois clics (1er lot du S11)              | proposée                            |
 | [0026](0026-investigation.md)                 | Investigation : recherche, filtres, historiques et comparatif (2e lot du S11) | proposée                            |
 | [0027](0027-exports.md)                       | Exports PDF / Excel / CSV avec métadonnées (3e lot du S11)                    | proposée                            |
+| [0028](0028-inventaire.md)                    | Inventaire avec gel de zone (1er lot du S12)                                  | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                             | à décider après prototype (phase 1) |
