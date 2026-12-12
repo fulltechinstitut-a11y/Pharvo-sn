@@ -6,7 +6,7 @@ import {
   type Shift,
 } from '@pharvo/domain';
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ApiError, get, post } from './api';
+import { ApiError, post } from './api';
 import { LOCK_AFTER_MS, openSession, recentCashiers, type Cashier } from './cashier';
 import {
   CashSummary,
@@ -19,6 +19,9 @@ import {
   type CashSession,
 } from './Cash';
 import { deviceStore } from './device';
+import { cachedGet, isNetworkError, refreshCatalog } from './offline/cache';
+import { offlineLogin } from './offline/credentials';
+import { useOutbox } from './offline/outbox';
 import { Button, ErrorBox, inputClass, Panel, PinPad, useAction } from './ui';
 import { RepaymentDialog } from './Customers';
 import { RelayReminder } from './Relay';
@@ -258,7 +261,16 @@ export function Login({
   const submit = () =>
     void run(async () => {
       try {
-        const r = await openSession(mode, who, secret);
+        let r;
+        try {
+          r = await openSession(mode, who, secret);
+        } catch (err) {
+          // Sans Internet : code vérifié sur le poste (ADR-0023).
+          if (!isNetworkError(err)) throw err;
+          const user = await offlineLogin(who, mode, secret);
+          onOpened(user, false);
+          return;
+        }
         if (r.mfa === 'enrollment_required') {
           throw new Error("Activez d'abord la double authentification depuis le back-office.");
         }
@@ -433,8 +445,13 @@ export function Locked({
   const submit = () =>
     void run(async () => {
       try {
-        const r = await openSession(method, cashier.login, secret);
-        onUnlocked(r.user, r.mfa === 'required');
+        try {
+          const r = await openSession(method, cashier.login, secret);
+          onUnlocked(r.user, r.mfa === 'required');
+        } catch (err) {
+          if (!isNetworkError(err)) throw err;
+          onUnlocked(await offlineLogin(cashier.login, method, secret), false);
+        }
       } catch (err) {
         setSecret('');
         throw err;
@@ -533,17 +550,17 @@ export function Home({
   useIdle(lockMs, onLock);
 
   useEffect(() => {
-    void get<EffectivePermissions>('/auth/permissions')
+    void cachedGet<EffectivePermissions>('/auth/permissions', `perms:${cashier.id}`)
       .then(setPerms)
       .catch(() => setPerms(null));
     // Délai de verrouillage et shifts (rappel de relève) réglés au back-office.
-    void get<{ lockMinutes: number; shifts?: Shift[] }>('/cash/settings')
+    void cachedGet<{ lockMinutes: number; shifts?: Shift[] }>('/cash/settings', 'cashSettings')
       .then((s) => {
         if (lockAfterMs === undefined) setLockMs(s.lockMinutes * 60_000);
         setShifts(Array.isArray(s.shifts) ? s.shifts : []);
       })
       .catch(() => undefined);
-  }, [lockAfterMs]);
+  }, [lockAfterMs, cashier.id]);
 
   const has = (module: PermissionModule, action: PermissionAction) =>
     cashier.isOwner ||
@@ -558,10 +575,23 @@ export function Home({
   const canCorrectPayment = has('payment_correction', 'create');
 
   const reloadSession = useCallback(() => {
-    void get<CashSession | undefined>('/cash/sessions/current')
+    void cachedGet<CashSession | undefined>('/cash/sessions/current', `cashSession:${cashier.id}`)
       .then((s) => setSession(s ?? null))
       .catch(() => setSession(null));
-  }, []);
+  }, [cashier.id]);
+  // Catalogue et stock gardés sur le poste pour vendre sans Internet, rafraîchis régulièrement.
+  useEffect(() => {
+    if (!canSell || cashier.offline) return;
+    const refresh = () => void refreshCatalog().catch(() => undefined);
+    refresh();
+    const t = window.setInterval(refresh, 10 * 60_000);
+    return () => window.clearInterval(t);
+  }, [canSell, cashier.offline]);
+  const outbox = useOutbox();
+  const waiting = outbox.filter(
+    (e) => e.userId === cashier.id && (e.status === 'local' || e.status === 'sent'),
+  );
+  const offline = cashier.offline === true;
   useEffect(() => {
     if (canSell && canOpenCash) reloadSession();
   }, [canSell, canOpenCash, reloadSession]);
@@ -591,15 +621,26 @@ export function Home({
     main = <ClosedSummary session={closed} onDone={() => setClosed(null)} />;
   } else if (session === undefined) {
     main = <p className="text-slate-500">Chargement de votre caisse…</p>;
+  } else if (session === null && offline) {
+    main = (
+      <section className="rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+        <h2 className="text-xl font-semibold">Pas de caisse ouverte connue</h2>
+        <p className="mt-2 text-slate-600">
+          Sans Internet, on ne peut vendre que dans une caisse déjà ouverte sur ce poste. Ouvrez
+          votre caisse quand la connexion revient.
+        </p>
+      </section>
+    );
   } else if (session === null) {
     main = <OpenCashSession onOpened={setSession} />;
   } else {
     main = (
       <SaleScreen
-        onSold={reloadSession}
+        onSold={offline ? undefined : reloadSession}
         onSessionLost={reloadSession}
-        canCredit={canCredit}
+        canCredit={canCredit && !offline}
         canDiscount={canDiscount}
+        seller={{ id: cashier.id, fullName: cashier.fullName }}
       />
     );
   }
@@ -614,7 +655,21 @@ export function Home({
       )}
       {main}
       <aside className="no-print space-y-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
-        {session && !closed && (
+        {offline && (
+          <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-300">
+            <strong>Session hors-ligne.</strong> Seules les ventes simples sont possibles. Les
+            chiffres de la caisse datent de la dernière connexion et ceux des autres postes peuvent
+            avoir changé.
+          </div>
+        )}
+        {waiting.length > 0 && (
+          <div className="rounded-xl bg-slate-50 p-3 text-sm ring-1 ring-slate-200">
+            {waiting.length} vente{waiting.length > 1 ? 's' : ''} hors-ligne en attente d’envoi (
+            {new Intl.NumberFormat('fr-FR').format(waiting.reduce((t, e) => t + e.totalXof, 0))} F),
+            pas encore dans les totaux de la caisse.
+          </div>
+        )}
+        {session && !closed && !offline && (
           <div className="border-b border-slate-200 pb-4">
             <CashSummary
               session={session}

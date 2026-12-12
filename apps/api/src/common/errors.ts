@@ -34,6 +34,12 @@ export class ConflictError extends AppError {
   readonly code = 'conflict';
 }
 
+/** Stock insuffisant au moment d'enregistrer la vente (dernier article vendu ailleurs). */
+export class StockConflictError extends AppError {
+  readonly status = 409;
+  readonly code = 'stock_conflict';
+}
+
 export class AccountLockedError extends AppError {
   readonly status = 423;
   readonly code = 'account_locked';

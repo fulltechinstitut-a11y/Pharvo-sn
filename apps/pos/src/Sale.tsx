@@ -12,11 +12,20 @@ import {
   saleTotal,
   SETTLEMENT_METHODS,
   exceedsLimit,
+  offlineSaleProblem,
   type PaymentMethod,
 } from '@pharvo/domain';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError, get, post } from './api';
 import { CustomerCard, CustomerPicker, type Customer } from './Customers';
+import {
+  byBarcodeLocal,
+  cachedGet,
+  consumeLocalStock,
+  isNetworkError,
+  searchLocal,
+} from './offline/cache';
+import { queueSale } from './offline/outbox';
 import { Button, ErrorBox, errorMessage, inputClass } from './ui';
 
 /** Produit tel que renvoyé par le catalogue (champs utiles à la caisse). */
@@ -33,6 +42,8 @@ export interface SellableProduct {
 export interface SaleView {
   id: string;
   saleNo: number;
+  /** Vente faite hors-ligne : numéro provisoire sur ce poste, en attente d'envoi (ADR-0023). */
+  provisionalNo?: number;
   pharmacyName: string;
   createdAt: string;
   createdByName: string;
@@ -87,11 +98,14 @@ export function SaleScreen({
   onSessionLost,
   canCredit = false,
   canDiscount = false,
+  seller,
 }: {
   onSold?: (sale: SaleView) => void;
   onSessionLost?: () => void;
   canCredit?: boolean;
   canDiscount?: boolean;
+  /** Personne qui vend : une vente hors-ligne est envoyée plus tard en son nom. */
+  seller?: { id: string; fullName: string };
 } = {}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [step, setStep] = useState<'cart' | 'pay'>('cart');
@@ -156,6 +170,7 @@ export function SaleScreen({
           onSessionLost={onSessionLost}
           canCredit={canCredit}
           canDiscount={canDiscount}
+          seller={seller}
         />
       )}
     </section>
@@ -176,6 +191,11 @@ function ProductSearch({ onPick }: { onPick: (p: SellableProduct) => void }) {
     }
     const t = setTimeout(() => {
       get<SellableProduct[]>(`/catalog/products?q=${encodeURIComponent(term)}&limit=8`)
+        .catch((e: unknown) => {
+          // Sans Internet : catalogue et stock gardés sur le poste.
+          if (isNetworkError(e)) return searchLocal(term);
+          throw e;
+        })
         .then((r) => {
           setResults(r);
           setError(null);
@@ -207,6 +227,12 @@ function ProductSearch({ onPick }: { onPick: (p: SellableProduct) => void }) {
       pick(await get<SellableProduct>(`/catalog/barcodes/${encodeURIComponent(code)}`));
       setError(null);
     } catch (err) {
+      if (isNetworkError(err)) {
+        const local = await byBarcodeLocal(code);
+        if (local) return pick(local);
+        setError(`Aucun produit pour « ${code} » dans le catalogue gardé sur ce poste`);
+        return;
+      }
       if (err instanceof ApiError && err.status === 404) {
         if (results.length === 1) return pick(results[0]!);
         setError(`Aucun produit pour « ${code} »`);
@@ -338,6 +364,7 @@ function Payment({
   onSessionLost,
   canCredit,
   canDiscount,
+  seller,
 }: {
   lines: CartLine[];
   total: number;
@@ -346,6 +373,7 @@ function Payment({
   onSessionLost?: () => void;
   canCredit: boolean;
   canDiscount: boolean;
+  seller?: { id: string; fullName: string };
 }) {
   // Même identifiant à chaque nouvel essai : la vente n'est jamais enregistrée deux fois.
   const [clientSaleId] = useState(newId);
@@ -359,7 +387,7 @@ function Payment({
   const [discountApprover, setDiscountApprover] = useState<Approver | null>(null);
   useEffect(() => {
     if (!canDiscount) return;
-    void get<PricingSettings>('/pricing/settings')
+    void cachedGet<PricingSettings>('/pricing/settings', 'pricingSettings')
       .then((s) => {
         setSettings(s);
         setDiscountReason(s.discountReasons[0] ?? '');
@@ -449,24 +477,89 @@ function Payment({
     setDiscountApprover(discountBy);
     setBusy(true);
     setError(null);
-    try {
-      const sale = await post<SaleView>('/sales', {
-        clientSaleId,
-        lines: lines.map((l) => ({
-          productId: l.product.id,
-          quantity: l.quantity,
-          unitPriceXof: l.product.salePriceXof,
-        })),
-        payments,
-        cashTenderedXof: tenderedXof,
-        customerId: check.credit > 0 ? (customer?.id ?? null) : null,
-        creditApprover: check.credit > 0 ? credit : null,
-        prescription: rx,
-        discount: discount ? { ...discount, approver: discountBy } : null,
+    const input = {
+      clientSaleId,
+      lines: lines.map((l) => ({
+        productId: l.product.id,
+        quantity: l.quantity,
+        unitPriceXof: l.product.salePriceXof,
+      })),
+      payments,
+      cashTenderedXof: tenderedXof,
+      customerId: check.credit > 0 ? (customer?.id ?? null) : null,
+      creditApprover: check.credit > 0 ? credit : null,
+      prescription: rx,
+      discount: discount ? { ...discount, approver: discountBy } : null,
+    };
+    // Sans Internet : la vente est gardée sur le poste et envoyée plus tard (ADR-0023).
+    const sellOffline = async () => {
+      const problem = offlineSaleProblem({
+        prescription: needsRx,
+        credit: check.credit > 0,
+        discountApproval: discountNeedsApproval,
       });
+      if (problem) throw new Error(problem);
+      if (!seller) throw new Error('Session inconnue : reconnectez-vous.');
+      const queued = await queueSale({
+        userId: seller.id,
+        cashierName: seller.fullName,
+        totalXof: total,
+        sale: { ...input, customerId: null, creditApprover: null, prescription: null },
+      });
+      await consumeLocalStock(input.lines);
+      onDone(provisionalView(queued.localNo, queued.clientCreatedAt, seller.fullName));
+    };
+    const provisionalView = (localNo: number, at: string, by: string): SaleView => ({
+      id: clientSaleId,
+      saleNo: 0,
+      provisionalNo: localNo,
+      pharmacyName: 'PHARVO',
+      createdAt: at,
+      createdByName: by,
+      deviceName: 'ce poste',
+      totalXof: total,
+      cashTenderedXof: tenderedXof,
+      changeXof: check.change,
+      prescriptionRef: null,
+      prescriptionValidatedByName: null,
+      customerName: null,
+      creditApprovedByName: null,
+      discount: discount
+        ? {
+            kind: discount.kind,
+            value: discount.value,
+            grossXof: gross,
+            amountXof: discountXof,
+            reason: discount.reason,
+            approvedByName: null,
+          }
+        : null,
+      lines: lines.map((l, i) => ({
+        lineNo: i + 1,
+        productName: l.product.name,
+        quantity: l.quantity,
+        unitPriceXof: l.product.salePriceXof,
+        lineTotalXof: l.quantity * l.product.salePriceXof,
+        prescriptionRequired: l.product.regulatory.prescriptionRequired,
+      })),
+      payments: payments.map((p) => ({ ...p, reference: p.reference ?? null })),
+    });
+    try {
+      if (!navigator.onLine) {
+        await sellOffline();
+        return;
+      }
+      const sale = await post<SaleView>('/sales', input);
       onDone(sale);
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'approval_required') {
+      if (isNetworkError(e)) {
+        // Coupure pendant l'envoi : même identifiant, le serveur ne l'enregistrera qu'une fois.
+        try {
+          await sellOffline();
+        } catch (err) {
+          setError(errorMessage(err));
+        }
+      } else if (e instanceof ApiError && e.code === 'approval_required') {
         setPrescription(null);
         setApproval('rx');
       } else if (e instanceof ApiError && e.code === 'credit_approval_required') {
@@ -815,8 +908,21 @@ function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
   }).format(new Date(sale.createdAt));
   return (
     <section className="w-full max-w-md space-y-4">
-      <div className="rounded-xl bg-emerald-50 p-4 text-emerald-800 ring-1 ring-emerald-200">
-        <strong>Vente n° {sale.saleNo} enregistrée.</strong>
+      <div
+        className={
+          sale.provisionalNo
+            ? 'rounded-xl bg-amber-50 p-4 text-amber-900 ring-1 ring-amber-300'
+            : 'rounded-xl bg-emerald-50 p-4 text-emerald-800 ring-1 ring-emerald-200'
+        }
+      >
+        {sale.provisionalNo ? (
+          <strong>
+            Vente hors-ligne H-{sale.provisionalNo} gardée sur ce poste. Elle sera envoyée dès le
+            retour d’Internet.
+          </strong>
+        ) : (
+          <strong>Vente n° {sale.saleNo} enregistrée.</strong>
+        )}
         {sale.changeXof > 0 && (
           <div className="mt-1 text-lg">
             Monnaie à rendre : <strong>{fmt(sale.changeXof)}</strong>
@@ -827,7 +933,10 @@ function Receipt({ sale, onNext }: { sale: SaleView; onNext: () => void }) {
         <div className="text-center">
           <div className="font-bold">{sale.pharmacyName}</div>
           <div>
-            Ticket n° {sale.saleNo} · {date}
+            {sale.provisionalNo
+              ? `Ticket provisoire H-${sale.provisionalNo}`
+              : `Ticket n° ${sale.saleNo}`}{' '}
+            · {date}
           </div>
           <div>
             Caisse : {sale.deviceName} · {sale.createdByName}

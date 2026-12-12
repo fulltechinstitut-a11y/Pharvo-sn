@@ -20,6 +20,7 @@ import { requireOpenCashSession } from '../cash/open-session';
 import {
   ApprovalRequiredError,
   ConflictError,
+  StockConflictError,
   ForbiddenError,
   NotFoundError,
   ValidationError,
@@ -92,7 +93,15 @@ export class SalesService {
     private readonly pricing: PricingService,
   ) {}
 
-  async create(auth: AuthContext, input: SaleInput): Promise<SaleView> {
+  /**
+   * `offline` : vente faite hors-ligne et envoyée plus tard par le poste (ADR-0023). Son heure
+   * locale est conservée et le prix encaissé au comptoir fait foi, même s'il a changé depuis.
+   */
+  async create(
+    auth: AuthContext,
+    input: SaleInput,
+    offline: { at: string } | null = null,
+  ): Promise<SaleView> {
     const outcome = await this.db.withTenant(
       auth.tenantId,
       async (client): Promise<Outcome<string>> => {
@@ -135,7 +144,7 @@ export class SalesService {
           const p = byId.get(line.productId);
           if (!p || p.status !== 'active') throw new NotFoundError('Produit inconnu ou archivé');
           const price = Number(p.sale_price_xof);
-          if (price !== line.unitPriceXof) {
+          if (price !== line.unitPriceXof && !offline) {
             throw new ConflictError(
               `Le prix de « ${p.name} » a changé : ${price} F. Actualisez le panier.`,
             );
@@ -303,7 +312,7 @@ export class SalesService {
             const usable = lots
               .filter((l) => l.expiresOn >= today)
               .reduce((s, l) => s + l.quantity, 0);
-            throw new ConflictError(
+            throw new StockConflictError(
               `Stock insuffisant pour « ${byId.get(line.productId)!.name} » : ${usable} disponible(s) hors lots périmés`,
             );
           }
@@ -340,6 +349,7 @@ export class SalesService {
           id: input.clientSaleId,
           cashSessionId,
           amountXof: total,
+          ...(offline ? { localTs: offline.at } : {}),
         };
         await this.journal.appendWith(client, auth.tenantId, op);
 
@@ -349,8 +359,8 @@ export class SalesService {
         await client.query(
           `INSERT INTO sales (id, tenant_id, sale_no, device_id, total_xof, cash_tendered_xof,
              change_xof, prescription_ref, prescription_validated_by, created_by, cash_session_id,
-             customer_id, credit_approved_by)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+             customer_id, credit_approved_by, offline_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
           [
             op.id,
             auth.tenantId,
@@ -365,6 +375,7 @@ export class SalesService {
             cashSessionId,
             input.customerId,
             creditApprovedBy,
+            offline?.at ?? null,
           ],
         );
         if (input.discount && discount) {

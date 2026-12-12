@@ -1,0 +1,10 @@
+{
+  "name": "PHARVO — Poste de caisse",
+  "short_name": "PHARVO Caisse",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#115e59",
+  "lang": "fr",
+  "icons": [{ "src": "/logo.png", "sizes": "1774x887", "type": "image/png" }]
+}

@@ -1,5 +1,6 @@
 import { post, tokenStore } from './api';
 import { deviceStore } from './device';
+import { rememberOfflineLogin } from './offline/credentials';
 
 export type MfaState = 'none' | 'required' | 'enrollment_required';
 
@@ -8,6 +9,8 @@ export interface Cashier {
   fullName: string;
   login: string;
   isOwner: boolean;
+  /** Session ouverte sans Internet, avec le code vérifié sur le poste (ADR-0023). */
+  offline?: boolean;
 }
 
 export interface LoginResult {
@@ -68,6 +71,9 @@ export async function openSession(
     ...(method === 'pin' ? { pin: secret } : { password: secret }),
   });
   tokenStore.set(r.token);
+  // Empreinte du code pour pouvoir rouvrir la session sans Internet (jamais le code lui-même).
+  // Pas pour un compte à double authentification : hors-ligne, le second facteur manquerait.
+  if (r.mfa === 'none') await rememberOfflineLogin(r.user, method, secret).catch(() => undefined);
   return r;
 }
 
