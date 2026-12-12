@@ -336,13 +336,16 @@ describe.skipIf(!hasDb)('catalogue et stock (PostgreSQL)', () => {
       expect((await getProduct()).stock.total).toBe(30);
     });
 
-    it('réserve la régularisation aux personnes habilitées', async () => {
+    it('sans « Stock — Valider », la régularisation attend une validation', async () => {
       const body = {
         type: 'adjustment',
         reason: 'Recomptage après erreur de saisie',
         lines: [{ lotId: lotB, quantity: -1 }],
       };
-      expect((await call('POST', '/stock/movements', body, receiver.token)).status).toBe(403);
+      const asked = await call('POST', '/stock/movements', body, receiver.token);
+      expect(asked.status).toBe(201);
+      expect(asked.body).toMatchObject({ pending: true, amountXof: 1300 });
+      expect((await getProduct()).stock.total).toBe(30);
       expect((await call('POST', '/stock/movements', body, owner)).status).toBe(201);
       expect((await getProduct()).stock.total).toBe(29);
     });

@@ -5,6 +5,9 @@ import {
   MOVEMENT_TYPES,
   movementInputSchema,
   productInputSchema,
+  SENSITIVE_REQUEST_STATUSES,
+  sensitiveDecisionSchema,
+  stockAdjustmentSettingsSchema,
 } from '@pharvo/domain';
 import { z } from 'zod';
 import { NotFoundError, ValidationError } from '../common/errors';
@@ -13,6 +16,7 @@ import { PermissionsService } from '../access/permissions.service';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
 import { CatalogService } from './catalog.service';
+import { StockAdjustmentsService } from './stock-adjustments.service';
 import { StockService } from './stock.service';
 
 const uuid = z.string().uuid();
@@ -163,14 +167,58 @@ export class CatalogController {
 
 /**
  * Stock : lots et mouvements typés. Aucun point d'entrée ne permet de saisir un solde.
- * Création de lot, reprise, casse et péremption : stock:create. Régularisation : stock:validate.
+ * Création de lot et mouvements manuels : stock:create. Régularisation et casse au-delà du seuil
+ * (ou régularisation sans stock:validate) : demande à valider par une autre personne avec
+ * stock:validate (S9, ADR-0022).
  */
 @Controller('stock')
 export class StockController {
   constructor(
     private readonly stock: StockService,
+    private readonly adjustments: StockAdjustmentsService,
     private readonly perms: PermissionsService,
   ) {}
+
+  @Get('adjustments/settings')
+  async adjustmentSettings(@CurrentAuth() auth: AuthContext) {
+    await this.perms.requireAny(auth, [
+      { module: 'stock', action: 'create' },
+      { module: 'stock', action: 'validate' },
+      { module: 'settings', action: 'configure' },
+    ]);
+    return this.adjustments.settings(auth);
+  }
+
+  @Post('adjustments/settings')
+  async updateAdjustmentSettings(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'settings', 'configure');
+    return this.adjustments.updateSettings(auth, parseBody(stockAdjustmentSettingsSchema, body));
+  }
+
+  @Get('adjustment-requests')
+  async adjustmentRequests(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {
+    await this.perms.requireAny(auth, [
+      { module: 'stock', action: 'validate' },
+      { module: 'stock', action: 'view' },
+    ]);
+    const s = z
+      .enum(SENSITIVE_REQUEST_STATUSES)
+      .optional()
+      .safeParse(status || undefined);
+    if (!s.success) throw new ValidationError('Statut inconnu');
+    return this.adjustments.list(auth, { status: s.data });
+  }
+
+  @Post('adjustment-requests/:id/decision')
+  async decideAdjustment(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.perms.require(auth, 'stock', 'validate');
+    if (!z.string().uuid().safeParse(id).success) throw new NotFoundError('Demande introuvable');
+    return this.adjustments.decide(auth, id, parseBody(sensitiveDecisionSchema, body));
+  }
 
   @Get('overview')
   async overview(@CurrentAuth() auth: AuthContext) {
@@ -226,6 +274,6 @@ export class StockController {
       'stock',
       peek.success ? MOVEMENT_RULES[peek.data.type].action : 'create',
     );
-    return this.stock.record(auth, parseBody(movementInputSchema, body));
+    return this.adjustments.record(auth, parseBody(movementInputSchema, body));
   }
 }

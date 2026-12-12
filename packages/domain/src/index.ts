@@ -16,3 +16,4 @@ export * from './reversal';
 export * from './pricing';
 export * from './cash-movements';
 export * from './payment-corrections';
+export * from './stock-adjustments';

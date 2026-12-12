@@ -26,4 +26,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0019](0019-remises-prix.md)                  | Remises exceptionnelles et changements de prix                      | proposée                            |
 | [0020](0020-mouvements-caisse.md)             | Entrées, sorties et dépôts de caisse                                | proposée                            |
 | [0021](0021-correction-moyen-paiement.md)     | Correction du moyen de paiement                                     | proposée                            |
+| [0022](0022-regularisation-stock.md)          | Régularisation de stock et casse avec seconde validation            | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                   | à décider après prototype (phase 1) |

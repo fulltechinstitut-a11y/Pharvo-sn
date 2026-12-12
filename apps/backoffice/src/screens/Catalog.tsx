@@ -947,6 +947,7 @@ function MovementModal({
   const [qty, setQty] = useState('');
   const [sign, setSign] = useState<1 | -1>(1);
   const [reason, setReason] = useState('');
+  const [pending, setPending] = useState<number | null>(null);
   const { busy, error, run } = useAction();
 
   const rule = MOVEMENT_RULES[type];
@@ -956,6 +957,20 @@ function MovementModal({
   const tooMuch = lot !== undefined && direction < 0 && Number(qty) > lot.quantity;
   const expiredBlocked = lot?.expiry === 'expired' && !rule.allowedOnExpiredLot;
   const entryOnExpired = lot?.expiry === 'expired' && direction > 0;
+
+  if (pending !== null) {
+    return (
+      <Modal title="Mouvement de stock" onClose={onSaved}>
+        <p className="text-sm text-slate-700">
+          Demande envoyée ({formatXof(pending)} au prix de vente). Une autre personne habilitée doit
+          la valider dans « Validations en attente » : le stock ne change pas d’ici là.
+        </p>
+        <div className="flex justify-end">
+          <Button onClick={onSaved}>Fermer</Button>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal title="Mouvement de stock" onClose={onClose}>
@@ -1050,12 +1065,13 @@ function MovementModal({
           }
           onClick={() =>
             void run(async () => {
-              await post('/stock/movements', {
+              const res = await post<{ pending?: true; amountXof?: number }>('/stock/movements', {
                 type,
                 reason: reason.trim() || null,
                 lines: [{ lotId, quantity }],
               });
-              onSaved();
+              if (res.pending) setPending(res.amountXof ?? 0);
+              else onSaved();
             })
           }
         >
