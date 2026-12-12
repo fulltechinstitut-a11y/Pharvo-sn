@@ -34,6 +34,8 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
   let vitc: string;
   let last: string;
   let amox: string;
+  /** Poste de caisse : celui de l'amorçage est un poste de back-office. */
+  let pos: { id: string; secret: string };
 
   const realNow = Date.now.bind(Date);
   let offset = 0;
@@ -61,8 +63,8 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
   const login = async (l: string) =>
     (
       await call('POST', '/auth/login', {
-        deviceId: a.device.id,
-        deviceSecret: a.device.secret,
+        deviceId: pos.id,
+        deviceSecret: pos.secret,
         login: l,
         password: PASSWORD,
       })
@@ -88,13 +90,13 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
     return r.body.id as string;
   }
 
-  const sync = (body: Record<string, unknown>, secret = a.device.secret) =>
+  const sync = (body: Record<string, unknown>, secret = pos.secret) =>
     app
       .inject({
         method: 'POST',
         url: '/api/sync/sales',
         payload: body,
-        headers: { 'x-pharvo-device': a.device.id, 'x-pharvo-device-secret': secret },
+        headers: { 'x-pharvo-device': pos.id, 'x-pharvo-device-secret': secret },
       })
       .then((res) => ({ status: res.statusCode, body: res.json() as Body }));
 
@@ -158,6 +160,9 @@ describe.skipIf(!hasDb)('vente hors-ligne (PostgreSQL)', () => {
     offset += 30_000;
     await call('POST', '/auth/mfa/activate', { code: currentTotp(secret, Date.now()) }, owner);
     ownerId = (await call('GET', '/auth/me', undefined, owner)).body.id as string;
+    const dev = await call('POST', '/devices', { name: 'Comptoir 1', kind: 'pos' }, owner);
+    expect(dev.status).toBe(201);
+    pos = { id: (dev.body.device as { id: string }).id, secret: dev.body.secret as string };
 
     const roles = (await call('GET', '/roles', undefined, owner)).body as unknown as {
       id: string;
