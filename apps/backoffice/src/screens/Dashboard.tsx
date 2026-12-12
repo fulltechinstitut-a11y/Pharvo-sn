@@ -192,7 +192,8 @@ export function DashboardScreen() {
     const t = setInterval(reload, REFRESH_MS);
     return () => clearInterval(t);
   }, [kind, day]);
-  const v = view.data;
+  // Réponse inattendue (API plus ancienne, simulation de test) : on n’affiche rien plutôt que de planter.
+  const v = view.data?.period ? view.data : null;
 
   return (
     <>
