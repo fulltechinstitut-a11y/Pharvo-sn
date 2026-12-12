@@ -387,11 +387,12 @@ export class DashboardService {
     key: IndicatorKey,
     kind: DashboardPeriodKind,
     day: string | null,
+    limit: number = ITEMS_LIMIT,
   ): Promise<DrillRow[]> {
     return this.db.withTenant(auth.tenantId, async (client) => {
       const p = await this.period(client, kind, day);
       const who = await scopeAuthors(client, auth, scope);
-      const range = [p.from, p.to, who, ITEMS_LIMIT];
+      const range = [p.from, p.to, who, limit];
       const rows = async (sql: string, params: unknown[] = range) =>
         (await client.query<ItemRow>(sql, params)).rows;
       const map = (refKind: DrillRow['ref']['kind'], r: ItemRow): DrillRow => ({
@@ -405,7 +406,7 @@ export class DashboardService {
         pending: r.pending === true,
       });
       const byTime = (list: DrillRow[]) =>
-        list.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')).slice(0, ITEMS_LIMIT);
+        list.sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')).slice(0, limit);
 
       const offlineRows = (all: boolean) =>
         rows(
@@ -525,7 +526,7 @@ export class DashboardService {
                           FROM lot_balances GROUP BY product_id) s ON s.product_id = p.id
                WHERE p.status = 'active' AND coalesce(s.usable, 0) <= p.min_stock
                ORDER BY coalesce(s.usable, 0), p.name LIMIT $2`,
-              [dakarToday(now()), ITEMS_LIMIT],
+              [dakarToday(now()), limit],
             )
           ).map((r) => map('product', r));
         case 'expiring':
@@ -540,7 +541,7 @@ export class DashboardService {
                FROM lot_balances b JOIN products p ON p.id = b.product_id
                WHERE b.quantity > 0 AND b.expires_on <= $1::date + $2::int
                ORDER BY b.expires_on, p.name LIMIT $3`,
-              [dakarToday(now()), DEFAULT_EXPIRY_WARNING_DAYS, ITEMS_LIMIT],
+              [dakarToday(now()), DEFAULT_EXPIRY_WARNING_DAYS, limit],
             )
           ).map((r) => map('product', r));
         case 'open_issues': {

@@ -367,4 +367,53 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
       );
     });
   });
+  describe('exports', () => {
+    const download = async (url: string, token = owner) => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api${url}`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      return {
+        status: res.statusCode,
+        type: String(res.headers['content-type'] ?? ''),
+        disposition: String(res.headers['content-disposition'] ?? ''),
+        body: res.rawPayload,
+      };
+    };
+
+    it('exporte la recherche en CSV, Excel et PDF avec ses métadonnées', async () => {
+      const csv = await download('/exports/investigation?format=csv&method=wave');
+      expect(csv.status).toBe(200);
+      expect(csv.type).toContain('text/csv');
+      expect(csv.disposition).toMatch(/attachment; filename="pharvo-investigation-.+\.csv"/);
+      const text = csv.body.toString('utf8');
+      expect(text).toContain('Extrait par;Aminata Ba');
+      expect(text).toContain('Filtres appliqués;Moyen de paiement : Wave');
+      expect(text).toContain('Officine;Pharmacie de la Corniche (test S11)');
+      expect(text).toContain('Lignes;1');
+
+      const xlsx = await download('/exports/investigation?format=xlsx');
+      expect(xlsx.status).toBe(200);
+      expect(xlsx.body.subarray(0, 2).toString()).toBe('PK');
+      const pdf = await download('/exports/compare?format=pdf&by=group');
+      expect(pdf.status).toBe(200);
+      expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+      const ind = await download('/exports/dashboard/net_revenue?format=csv');
+      expect(ind.status).toBe(200);
+      expect(ind.body.toString('utf8')).toContain('Formule :');
+    });
+
+    it('exige le droit d’export, valide le format et trace chaque export', async () => {
+      expect((await download('/exports/investigation?format=csv', lead)).status).toBe(403);
+      expect((await download('/exports/investigation?format=doc')).status).toBe(400);
+      expect((await download('/exports/dashboard/inconnu?format=csv')).status).toBe(404);
+      const traced = await call('GET', '/investigation/search?q=Aminata', undefined, owner);
+      const exports = (traced.body as InvestigationResult).rows.filter(
+        (r) => r.type === 'report.export',
+      );
+      expect(exports.length).toBeGreaterThanOrEqual(4);
+      expect(exports[0]!.label).toBe('Export de rapport');
+    });
+  });
 });

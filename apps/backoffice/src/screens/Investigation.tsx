@@ -31,6 +31,7 @@ import {
   useResource,
 } from '../ui';
 import { RefDetail } from './Dashboard';
+import { ExportButtons } from './ExportButtons';
 
 interface Filters {
   q: string;
@@ -259,6 +260,9 @@ function Search({ options }: { options: InvestigationOptions | null }) {
             {r.rows.length} résultat(s) du {formatDay(r.firstDay)} au {formatDay(r.lastDay)}
             {r.truncated && ' — seuls les 500 plus récents sont affichés : affinez la recherche'}
           </p>
+          <div className="border-b border-slate-100 px-4 py-2">
+            <ExportButtons path={`/exports/investigation?${toQuery(applied)}`} />
+          </div>
           <Table
             head={['Date', 'Opération', 'Auteur', 'Validé par', 'Poste', 'Montant']}
             empty="Aucune opération ne correspond."
@@ -373,6 +377,9 @@ function Compare() {
               ? 'Chaque opération compte pour l’équipe de son auteur au moment où elle a été faite.'
               : 'Chaque opération compte pour le shift pendant lequel elle a été faite.'}
           </p>
+          <div className="border-b border-slate-100 px-4 py-2">
+            <ExportButtons path={`/exports/compare?${toQuery({ by, ...days })}`} />
+          </div>
           <Table
             head={[
               '',

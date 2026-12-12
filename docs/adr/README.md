@@ -31,4 +31,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0024](0024-resolution-ventes-hors-ligne.md)  | Résolution des ventes hors-ligne au back-office (2e lot du S10)               | proposée                            |
 | [0025](0025-tableau-de-bord.md)               | Tableau de bord gérant et détail en trois clics (1er lot du S11)              | proposée                            |
 | [0026](0026-investigation.md)                 | Investigation : recherche, filtres, historiques et comparatif (2e lot du S11) | proposée                            |
+| [0027](0027-exports.md)                       | Exports PDF / Excel / CSV avec métadonnées (3e lot du S11)                    | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                             | à décider après prototype (phase 1) |

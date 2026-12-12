@@ -14,6 +14,7 @@ import {
 } from '@pharvo/domain';
 import { useEffect, useState, type ReactNode } from 'react';
 import { get } from '../api';
+import { ExportButtons } from './ExportButtons';
 import {
   Badge,
   Button,
@@ -356,6 +357,7 @@ function ItemsModal({
           <p className="text-sm text-slate-600">
             {def.drill} · {def.periodic ? periodText(v) : 'état actuel'}
           </p>
+          <ExportButtons path={`/exports/dashboard/${k}?${q}`} />
           <ErrorBox error={items.error} />
           {!items.data && !items.error && <p className="text-sm text-slate-500">Chargement…</p>}
           {items.data?.length === 0 && (

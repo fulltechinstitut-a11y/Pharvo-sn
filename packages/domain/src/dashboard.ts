@@ -163,6 +163,7 @@ export const OPERATION_LABELS: Record<string, string> = {
   'offline_sale.record': 'Vente hors-ligne enregistrée au back-office',
   'offline_sale.reject': 'Vente hors-ligne rejetée au back-office',
   'reception.validated': 'Réception validée',
+  'report.export': 'Export de rapport',
 };
 
 export const operationLabel = (type: string) => OPERATION_LABELS[type] ?? type;
