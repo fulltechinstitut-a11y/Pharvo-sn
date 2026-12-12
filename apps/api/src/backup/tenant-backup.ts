@@ -237,7 +237,7 @@ export async function restoreTenant(
       const cols = (await insertableColumns(client, t)).map(ident).join(', ');
       for (let i = 0; i < rows.length; i += CHUNK) {
         await client.query(
-          `INSERT INTO ${ident(t)} (${cols})
+          `INSERT INTO ${ident(t)} (${cols}) OVERRIDING SYSTEM VALUE
            SELECT ${cols} FROM jsonb_populate_recordset(NULL::${ident(t)}, $1)`,
           [JSON.stringify(rows.slice(i, i + CHUNK))],
         );
@@ -249,7 +249,7 @@ export async function restoreTenant(
       `SELECT table_name AS t, column_name AS c,
               pg_get_serial_sequence(quote_ident(table_name), column_name) AS s
        FROM information_schema.columns
-       WHERE table_schema = 'public' AND column_default LIKE 'nextval%'`,
+       WHERE table_schema = 'public' AND (column_default LIKE 'nextval%' OR is_identity = 'YES')`,
     );
     for (const s of seqs.filter((x) => x.s && dump.order.includes(x.t))) {
       await client.query(
