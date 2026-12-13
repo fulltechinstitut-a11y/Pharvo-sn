@@ -13,7 +13,9 @@
     "db:migrate": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/migrate.ts",
     "tenant:bootstrap": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/bootstrap-tenant.ts",
     "platform:admin": "node --env-file-if-exists=../../.env -r @swc-node/register scripts/create-platform-admin.ts",
-    "load:test": "node -r @swc-node/register scripts/load-test.ts"
+    "load:test": "node -r @swc-node/register scripts/load-test.ts",
+    "db:backup": "node -r @swc-node/register scripts/backup.ts",
+    "db:restore": "node -r @swc-node/register scripts/restore.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

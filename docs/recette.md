@@ -71,6 +71,6 @@ pnpm --filter @pharvo/api load:test
 
 ## Restauration
 
-| Scénario                                      | Vérifié par           |
-| --------------------------------------------- | --------------------- |
-| Restauration complète d'une officine en < 4 h | S12, 3e lot (à venir) |
+| Scénario                                      | Vérifié par                                                                                                                                          |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Restauration complète d'une officine en < 4 h | CI : `test/backup.int.test.ts` (export, effacement, restauration à l'identique, durée) + exercice chronométré, [exploitation.md §5](exploitation.md) |

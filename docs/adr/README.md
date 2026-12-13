@@ -34,4 +34,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0027](0027-exports.md)                       | Exports PDF / Excel / CSV avec métadonnées (3e lot du S11)                    | proposée                            |
 | [0028](0028-inventaire.md)                    | Inventaire avec gel de zone (1er lot du S12)                                  | proposée                            |
 | [0029](0029-recette.md)                       | Recette du MVP : fraude, concurrence, panne, charge (2e lot du S12)           | proposée                            |
+| [0030](0030-sauvegarde-restauration.md)       | Sauvegarde chiffrée et restauration par officine (3e lot du S12)              | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                             | à décider après prototype (phase 1) |
