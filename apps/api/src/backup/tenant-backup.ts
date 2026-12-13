@@ -18,6 +18,7 @@ export const BACKUP_FORMAT = 'pharvo-tenant-backup';
 export const BACKUP_VERSION = 1;
 const MAGIC = Buffer.from('PHARVOBK1\n');
 const CHUNK = 500;
+const LOCK_ATTEMPTS = 300;
 
 /**
  * Tables jamais exportées : sessions de connexion (tout le monde se reconnecte après une
@@ -156,8 +157,37 @@ export async function exportTenant(client: ClientBase, tenantId: string): Promis
   }
 }
 
+/**
+ * Verrouille toutes les tables d'un coup, sans jamais attendre (NOWAIT) : si l'une est occupée,
+ * tout est relâché et on réessaie un peu plus tard. N'attendant jamais en tenant un verrou, la
+ * restauration ne peut pas provoquer d'interblocage avec les ventes en cours (ADR-0030).
+ */
+async function lockAllTables(client: ClientBase, tables: string[]) {
+  const list = tables.map(ident).join(', ');
+  for (let attempt = 1; ; attempt++) {
+    await client.query('SAVEPOINT backup_lock');
+    try {
+      await client.query(`LOCK TABLE ${list} IN ACCESS EXCLUSIVE MODE NOWAIT`);
+      await client.query('RELEASE SAVEPOINT backup_lock');
+      return;
+    } catch (err) {
+      await client.query('ROLLBACK TO SAVEPOINT backup_lock');
+      if ((err as { code?: string }).code !== '55P03' || attempt >= LOCK_ATTEMPTS) {
+        if ((err as { code?: string }).code === '55P03') {
+          throw new Error(
+            'Base trop occupée pour restaurer maintenant : réessayer dans quelques minutes',
+          );
+        }
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 50 + Math.random() * 150));
+    }
+  }
+}
+
 /** Suspend ou rétablit les déclencheurs métier (pas les clés étrangères), dans la transaction. */
 async function setUserTriggers(client: ClientBase, tables: string[], enable: boolean) {
+  if (!enable) await lockAllTables(client, tables);
   for (const t of tables) {
     await client.query(`ALTER TABLE ${ident(t)} ${enable ? 'ENABLE' : 'DISABLE'} TRIGGER USER`);
   }
