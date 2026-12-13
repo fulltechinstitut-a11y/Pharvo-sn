@@ -32,6 +32,7 @@ Décisions de la titulaire (2026-12-12) :
   métier (ajout seul, gel, auto-validation…) sont suspendus pendant la transaction car les
   lignes ont déjà été validées à leur écriture ; les clés étrangères restent contrôlées. Les
   séquences sont recalées. La chaîne du journal est vérifiée ensuite.
+- **Verrous** : toutes les tables de l'officine sont verrouillées d'un coup, en mode exclusif et **sans attente** (`NOWAIT`) ; si l'une est occupée, tout est relâché et la tentative recommence (300 fois au plus). La restauration n'attend donc jamais en tenant un verrou et ne peut pas provoquer d'interblocage avec les ventes en cours (constaté en CI avec la première version, qui suspendait les déclencheurs table par table).
 - **Rôle** : propriétaire des tables (celui des migrations), jamais `pharvo_app`. Toutes les
   requêtes filtrent sur l'officine et posent `app.tenant_id`.
 
