@@ -37,7 +37,14 @@ les paramètres de l'officine.
 Les exports (PDF, Excel, CSV) portent la date, l'auteur et les filtres utilisés, et sont
 eux-mêmes enregistrés.
 
-## 3. Inventaire
+## 3. Rayons et inventaire
+
+**Rayons** (facultatif) → créer vos rayons (Parapharmacie, Pédiatrie, Premiers soins…), puis
+dans la fiche de chaque produit (**Catalogue et lots** → Modifier) choisir son rayon et, si
+besoin, l'étagère, le niveau et l'emplacement (ex. E02 / N03 / P05). L'écran **Rayons** montre
+pour chaque rayon le nombre de produits, les ruptures, les produits sous le seuil et les
+péremptions proches. Ranger ou déplacer un produit **ne change jamais son stock**. Un rayon se
+désactive, il ne se supprime pas. Le nom du rayon sert de zone d'inventaire.
 
 1. **Inventaire** → ouvrir une campagne sur une **zone** (un ou plusieurs emplacements, ou toute
    la pharmacie). La zone est gelée : les ventes continuent, les autres mouvements de stock

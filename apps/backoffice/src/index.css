@@ -9,3 +9,16 @@
   --color-pharvo-50: #f0fdfa;
   --color-pharvo-200: #99f6e4;
 }
+
+/* Pulsation lente du bouton WhatsApp (désactivée si l'utilisateur réduit les animations). */
+@keyframes wa-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}

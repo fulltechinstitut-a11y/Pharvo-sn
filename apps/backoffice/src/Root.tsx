@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { App } from './App';
 import { AdminApp } from './screens/Admin';
 import { SignupPage } from './screens/Signup';
+import { WhatsAppButton } from './WhatsAppButton';
 
 const route = () => window.location.hash.replace(/^#/, '').split('?')[0] ?? '';
 
@@ -16,7 +17,13 @@ export function Root() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  if (path.startsWith('/inscription')) return <SignupPage />;
+  if (path.startsWith('/inscription'))
+    return (
+      <>
+        <SignupPage />
+        <WhatsAppButton />
+      </>
+    );
   if (path.startsWith('/admin')) return <AdminApp />;
   return <App />;
 }

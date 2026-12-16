@@ -8,6 +8,7 @@ export type ScreenId =
   | 'history'
   | 'catalog'
   | 'stock'
+  | 'aisles'
   | 'receptions'
   | 'cash'
   | 'customers'
@@ -139,6 +140,12 @@ export const MODULES: NavItem[] = [
     label: 'Stock et alertes',
     sprint: 'S4',
     screen: 'stock',
+    requires: [{ module: 'stock', action: 'view' }],
+  },
+  {
+    label: 'Rayons',
+    sprint: 'S13',
+    screen: 'aisles',
     requires: [{ module: 'stock', action: 'view' }],
   },
   {

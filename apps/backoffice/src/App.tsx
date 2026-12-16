@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { deviceStore } from './device';
 import { MODULES, type ScreenId } from './modules';
 import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
+import { AislesScreen } from './screens/Aisles';
 import { AnomaliesScreen } from './screens/Anomalies';
 import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
@@ -22,6 +23,7 @@ import { UsersScreen } from './screens/Users';
 import { ValidationsScreen } from './screens/Validations';
 import { SessionProvider, useAuth, useSession } from './session';
 import { useApiHealth, type ApiState } from './useApiHealth';
+import { WhatsAppButton } from './WhatsAppButton';
 
 const API_LABEL: Record<ApiState, string> = {
   loading: 'API : vérification…',
@@ -38,6 +40,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   history: HistoryScreen,
   catalog: CatalogScreen,
   stock: StockScreen,
+  aisles: AislesScreen,
   receptions: ReceptionsScreen,
   cash: CashScreen,
   customers: CustomersScreen,
@@ -56,23 +59,29 @@ export function App() {
 
   if (!hasDevice)
     return (
-      <DeviceSetup
-        onDone={() => {
-          setHasDevice(true);
-          void reload();
-        }}
-      />
+      <>
+        <DeviceSetup
+          onDone={() => {
+            setHasDevice(true);
+            void reload();
+          }}
+        />
+        <WhatsAppButton />
+      </>
     );
   if (state.status === 'loading') return <div className="p-8 text-slate-500">Chargement…</div>;
   if (state.status === 'anonymous')
     return (
-      <Login
-        onLoggedIn={() => void reload()}
-        onResetDevice={() => {
-          deviceStore.clear();
-          setHasDevice(false);
-        }}
-      />
+      <>
+        <Login
+          onLoggedIn={() => void reload()}
+          onResetDevice={() => {
+            deviceStore.clear();
+            setHasDevice(false);
+          }}
+        />
+        <WhatsAppButton />
+      </>
     );
   if (state.status === 'mfa_enrollment')
     return <MfaEnroll me={state.me} onDone={() => void reload()} onLogout={() => void logout()} />;

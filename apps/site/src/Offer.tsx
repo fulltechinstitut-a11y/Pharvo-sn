@@ -1,13 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import {
-  BACKOFFICE_URL,
-  CONTACT_EMAIL,
-  CONTACT_PHONE,
-  PRICE_TAX_NOTE,
-  SUPPORT_HOURS,
-  WHATSAPP_NUMBER,
-  WHATSAPP_URL,
-} from './content';
+import { telHref, useContacts, whatsappHref } from './contacts';
+import { BACKOFFICE_URL, PRICE_TAX_NOTE, SUPPORT_HOURS } from './content';
 import {
   annualMonthlyEquivalent,
   annualSaving,
@@ -393,7 +386,9 @@ const SUPPORT_LEVELS = [
 ];
 
 export function Support() {
-  const tel = CONTACT_PHONE.replace(/[^\d+]/g, '');
+  const contacts = useContacts();
+  // Carte WhatsApp : lien Business s'il existe (comportement d'origine), sinon le numéro.
+  const wa = contacts.whatsappUrl ?? whatsappHref(contacts);
   return (
     <section id="support" className="bg-brand-950 py-20 text-white">
       <Container>
@@ -409,36 +404,42 @@ export function Support() {
           </p>
         </div>
         <div className="mt-12 grid gap-5 md:grid-cols-3">
-          <a
-            href={WHATSAPP_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
-          >
-            <p className="font-semibold">WhatsApp</p>
-            <p className="mt-2 text-sm text-brand-100">
-              Écrivez-nous, même avec une photo d’écran.
-            </p>
-            <p className="mt-4 font-semibold text-accent-400">Ouvrir WhatsApp →</p>
-          </a>
-          <a
-            href={`tel:${tel}`}
-            className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
-          >
-            <p className="font-semibold">Téléphone</p>
-            <p className="mt-2 text-sm text-brand-100">Pour un échange direct avec l’équipe.</p>
-            <p className="mt-4 font-semibold text-accent-400">{CONTACT_PHONE}</p>
-          </a>
-          <a
-            href={`mailto:${CONTACT_EMAIL}`}
-            className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
-          >
-            <p className="font-semibold">Assistance à distance et e-mail</p>
-            <p className="mt-2 text-sm text-brand-100">
-              Intervention sur votre poste, uniquement avec votre autorisation.
-            </p>
-            <p className="mt-4 break-all font-semibold text-accent-400">{CONTACT_EMAIL}</p>
-          </a>
+          {wa && (
+            <a
+              href={wa}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
+            >
+              <p className="font-semibold">WhatsApp</p>
+              <p className="mt-2 text-sm text-brand-100">
+                Écrivez-nous, même avec une photo d’écran.
+              </p>
+              <p className="mt-4 font-semibold text-accent-400">Ouvrir WhatsApp →</p>
+            </a>
+          )}
+          {contacts.phone && (
+            <a
+              href={telHref(contacts.phone)}
+              className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
+            >
+              <p className="font-semibold">Téléphone</p>
+              <p className="mt-2 text-sm text-brand-100">Pour un échange direct avec l’équipe.</p>
+              <p className="mt-4 font-semibold text-accent-400">{contacts.phone}</p>
+            </a>
+          )}
+          {contacts.email && (
+            <a
+              href={`mailto:${contacts.email}`}
+              className="rounded-2xl bg-white/5 p-6 ring-1 ring-white/10 transition hover:bg-white/10"
+            >
+              <p className="font-semibold">Assistance à distance et e-mail</p>
+              <p className="mt-2 text-sm text-brand-100">
+                Intervention sur votre poste, uniquement avec votre autorisation.
+              </p>
+              <p className="mt-4 break-all font-semibold text-accent-400">{contacts.email}</p>
+            </a>
+          )}
         </div>
         <div className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {SUPPORT_LEVELS.map((l) => (
@@ -537,6 +538,7 @@ export function Pioneers() {
 }
 
 function PioneerForm() {
+  const contacts = useContacts();
   const [plan, setPlan] = useState('Je ne sais pas encore');
   const [sent, setSent] = useState<'whatsapp' | 'email' | null>(null);
 
@@ -575,14 +577,10 @@ function PioneerForm() {
       ?.value as 'whatsapp' | 'email' | undefined;
     const { subject, body } = compose(e.currentTarget);
     if (channel === 'email') {
-      window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href = `mailto:${contacts.email ?? ''}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
       setSent('email');
     } else {
-      window.open(
-        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(body)}`,
-        '_blank',
-        'noopener',
-      );
+      window.open(whatsappHref(contacts, body) ?? 'https://wa.me/', '_blank', 'noopener');
       setSent('whatsapp');
     }
   };

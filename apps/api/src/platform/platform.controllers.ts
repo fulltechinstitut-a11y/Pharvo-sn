@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import {
   loginSchema,
+  publicContactsSchema,
   SIGNUP_STATUSES,
   signupInputSchema,
   subscriptionActionSchema,
@@ -10,6 +11,7 @@ import { NotFoundError, ValidationError } from '../common/errors';
 import { parseBody } from '../common/validation';
 import type { RequestMeta } from '../identity/auth.types';
 import { Meta, Public } from '../identity/decorators';
+import { ContactsService } from './contacts.service';
 import { PlatformAuthService, type PlatformAuthContext } from './platform-auth.service';
 import { CurrentAdmin, PlatformGuard, PlatformStep } from './platform.guard';
 import { PlatformService } from './platform.service';
@@ -29,6 +31,19 @@ export class SignupController {
   @Post()
   submit(@Body() body: unknown, @Meta() meta: RequestMeta) {
     return this.platform.submitSignup(parseBody(signupInputSchema, body), meta);
+  }
+}
+
+/** Coordonnées publiques de l'équipe PHARVO : lecture libre (site vitrine, écrans publics). */
+@Public()
+@Controller('public')
+export class PublicContactsController {
+  constructor(private readonly contacts: ContactsService) {}
+
+  @Get('contacts')
+  async get() {
+    // Seules les coordonnées sont publiques (pas la date ni l'état de saisie).
+    return publicContactsSchema.strip().parse(await this.contacts.get());
   }
 }
 
@@ -104,7 +119,21 @@ export class PlatformAuthController {
 @UseGuards(PlatformGuard)
 @Controller('platform')
 export class PlatformAdminController {
-  constructor(private readonly platform: PlatformService) {}
+  constructor(
+    private readonly platform: PlatformService,
+    private readonly contacts: ContactsService,
+  ) {}
+
+  @Get('contacts')
+  getContacts() {
+    return this.contacts.get();
+  }
+
+  @Post('contacts')
+  @HttpCode(200)
+  saveContacts(@CurrentAdmin() admin: PlatformAuthContext, @Body() body: unknown) {
+    return this.contacts.save(admin, parseBody(publicContactsSchema, body));
+  }
 
   @Get('signups')
   signups(@Query('status') status?: string) {

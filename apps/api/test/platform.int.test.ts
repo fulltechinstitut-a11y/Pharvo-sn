@@ -180,6 +180,47 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
     expect((await call('GET', '/platform/tenants', undefined, token)).status).toBe(401);
   });
 
+  it('coordonnées publiques : lecture libre, modification par l’équipe PHARVO seulement', async () => {
+    const pub = await call('GET', '/public/contacts');
+    expect(pub.status).toBe(200);
+    expect(pub.body).not.toHaveProperty('configured');
+    expect(pub.body).toHaveProperty('whatsappButton');
+
+    const token = (await ownerLogin()).body.token as string;
+    expect((await call('POST', '/platform/contacts', { phone: 'x' }, token)).status).toBe(401);
+    expect((await call('POST', '/platform/contacts', { phone: 'x' })).status).toBe(401);
+
+    const invalid = await call(
+      'POST',
+      '/platform/contacts',
+      { website: 'javascript:alert(1)' },
+      admin,
+    );
+    expect(invalid.status).toBe(400);
+
+    const saved = await call(
+      'POST',
+      '/platform/contacts',
+      {
+        phone: '+221 77 000 00 00',
+        whatsappNumber: '+221 77 000 00 00',
+        email: 'Contact@Exemple.sn',
+        address: 'Saint-Louis',
+        linkedin: 'https://www.linkedin.com/company/exemple/',
+      },
+      admin,
+    );
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({
+      configured: true,
+      whatsappNumber: '221770000000',
+      email: 'contact@exemple.sn',
+      website: null,
+    });
+    const after = await call('GET', '/public/contacts');
+    expect(after.body).toMatchObject({ phone: '+221 77 000 00 00', address: 'Saint-Louis' });
+  });
+
   it('refuse une demande avec motif', async () => {
     await call('POST', '/signup', signup({ email: `refus.${suffix}@exemple.sn` }));
     const list = (await call('GET', '/platform/signups?status=pending', undefined, admin))

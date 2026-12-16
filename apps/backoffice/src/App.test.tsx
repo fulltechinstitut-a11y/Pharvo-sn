@@ -181,6 +181,7 @@ describe('Back-office App', () => {
         permissions: [{ module: 'stock', action: 'view', scope: 'tenant', limits: {} }],
       },
       '/catalog/families': [],
+      '/catalog/aisles': [],
       '/catalog/products': [
         {
           id: 'p1',
@@ -208,6 +209,64 @@ describe('Back-office App', () => {
     expect(screen.getAllByText(/1.250 F CFA/).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Nouveau produit' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Stock et alertes' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Rayon' })).toBeTruthy();
+  });
+
+  it('présente les rayons : produits, ruptures, seuils et péremptions, sans gestion pour un lecteur', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    sessionStorage.setItem('pharvo.session', 'jeton');
+    window.location.hash = 'aisles';
+    mockApi({
+      '/auth/me': cashier,
+      '/auth/permissions': {
+        isOwner: false,
+        roles: [{ id: 'r1', name: 'Vendeur' }],
+        activeGroups: [],
+        permissions: [{ module: 'stock', action: 'view', scope: 'tenant', limits: {} }],
+      },
+      '/catalog/aisles': [
+        {
+          id: 'a1',
+          name: 'Parapharmacie',
+          description: null,
+          placement: 'Mur gauche',
+          status: 'active',
+          productCount: 3,
+          createdAt: '2026-12-01T10:00:00.000Z',
+          updatedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+      '/catalog/aisles/overview': [
+        {
+          aisleId: 'a1',
+          name: 'Parapharmacie',
+          status: 'active',
+          products: 3,
+          outOfStock: 1,
+          belowThreshold: 2,
+          expiringSoon: 0,
+          expired: 0,
+        },
+        {
+          aisleId: null,
+          name: 'Sans rayon',
+          status: null,
+          products: 5,
+          outOfStock: 0,
+          belowThreshold: 0,
+          expiringSoon: 1,
+          expired: 0,
+        },
+      ],
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Rayons' })).toBeTruthy();
+    expect((await screen.findAllByText('Parapharmacie')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sans rayon').length).toBeGreaterThan(0);
+    expect(screen.getByText('Produits en rupture').nextElementSibling?.textContent).toBe('1');
+    expect(screen.getByText('Sous le seuil d’alerte').nextElementSibling?.textContent).toBe('2');
+    expect(screen.queryByRole('button', { name: 'Nouveau rayon' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Désactiver' })).toBeNull();
   });
 
   it('liste les réceptions avec leurs écarts ; un réceptionnaire saisit sans valider (S5)', async () => {

@@ -2,8 +2,10 @@ import {
   ACCESS_LABELS,
   PLAN_KEYS,
   PLAN_LABELS,
+  whatsappLink,
   type AccessReason,
   type PlanKey,
+  type PublicContactsView,
   type SignupStatus,
   type SubscriptionStatus,
 } from '@pharvo/domain';
@@ -364,7 +366,7 @@ function AdminPassword({ onDone }: { onDone: () => void }) {
 // --- Tableau de bord --------------------------------------------------------------------------
 
 function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
-  const [tab, setTab] = useState<'signups' | 'tenants'>('signups');
+  const [tab, setTab] = useState<'signups' | 'tenants' | 'contacts'>('signups');
   return (
     <div className="min-h-dvh bg-slate-50">
       <header className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-white">
@@ -375,11 +377,15 @@ function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
           Déconnexion
         </Button>
       </header>
-      <nav className="flex gap-1 border-b border-slate-200 bg-white px-3" aria-label="Sections">
+      <nav
+        className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3"
+        aria-label="Sections"
+      >
         {(
           [
             ['signups', 'Demandes d’inscription'],
             ['tenants', 'Officines et abonnements'],
+            ['contacts', 'Coordonnées publiques'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -398,7 +404,7 @@ function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
         ))}
       </nav>
       <main className="mx-auto max-w-5xl p-3 sm:p-6">
-        {tab === 'signups' ? <Signups /> : <Tenants />}
+        {tab === 'signups' ? <Signups /> : tab === 'tenants' ? <Tenants /> : <Contacts />}
       </main>
     </div>
   );
@@ -925,5 +931,155 @@ function HistoryModal({ tenant, onClose }: { tenant: TenantRow; onClose: () => v
         ))}
       </ul>
     </Modal>
+  );
+}
+
+// --- Coordonnées publiques (site vitrine, page À propos, bouton WhatsApp) ---------------------
+
+const CONTACT_FIELDS: {
+  key: Exclude<keyof PublicContactsView, 'configured' | 'updatedAt' | 'whatsappButton'>;
+  label: string;
+  hint?: string;
+  long?: boolean;
+}[] = [
+  { key: 'phone', label: 'Téléphone', hint: 'Format affiché tel quel, ex. +221 77 000 00 00.' },
+  {
+    key: 'whatsappNumber',
+    label: 'Numéro WhatsApp',
+    hint: 'Format international, ex. 221770000000. Permet le message pré-rempli.',
+  },
+  {
+    key: 'whatsappUrl',
+    label: 'Lien WhatsApp Business (facultatif)',
+    hint: 'Utilisé seulement si aucun numéro n’est renseigné.',
+  },
+  {
+    key: 'whatsappMessage',
+    label: 'Message WhatsApp pré-rempli',
+    long: true,
+  },
+  { key: 'email', label: 'Adresse e-mail' },
+  { key: 'address', label: 'Adresse ou localisation', hint: 'Ex. Saint-Louis, Sénégal.' },
+  { key: 'website', label: 'Site internet', hint: 'Adresse en https://' },
+  { key: 'facebook', label: 'Facebook', hint: 'Adresse en https://' },
+  { key: 'instagram', label: 'Instagram', hint: 'Adresse en https://' },
+  { key: 'linkedin', label: 'LinkedIn', hint: 'Adresse en https://' },
+  { key: 'youtube', label: 'YouTube', hint: 'Adresse en https://' },
+  { key: 'tiktok', label: 'TikTok', hint: 'Adresse en https://' },
+];
+
+function Contacts() {
+  const { data, error, reload } = useResource(() =>
+    call<PublicContactsView>('GET', '/platform/contacts'),
+  );
+  return (
+    <>
+      <PageHeader
+        title="Coordonnées publiques"
+        subtitle="Affichées sur le site PHARVO (page À propos, support, bouton WhatsApp) et sur les écrans publics du back-office. Un champ vide n’est pas affiché. Chaque modification est tracée."
+      />
+      <ErrorBox error={error} />
+      {data && <ContactsForm initial={data} onSaved={reload} />}
+    </>
+  );
+}
+
+function ContactsForm({ initial, onSaved }: { initial: PublicContactsView; onSaved: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(CONTACT_FIELDS.map((f) => [f.key, initial[f.key] ?? ''])),
+  );
+  const [button, setButton] = useState(initial.whatsappButton);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  const preview = whatsappLink({
+    whatsappNumber: values.whatsappNumber?.replace(/[\s+().-]/g, '') || null,
+    whatsappUrl: values.whatsappUrl || null,
+    whatsappMessage: values.whatsappMessage || null,
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    const body = {
+      ...Object.fromEntries(CONTACT_FIELDS.map((f) => [f.key, values[f.key]?.trim() || null])),
+      whatsappButton: button,
+    };
+    void run(() => call('POST', '/platform/contacts', body)).then((ok) => {
+      if (ok) {
+        setSaved(true);
+        onSaved();
+      }
+    });
+  };
+
+  return (
+    <Card className="p-4 sm:p-6">
+      <form className="space-y-4" onSubmit={submit}>
+        {!initial.configured && (
+          <Notice>
+            Aucune coordonnée enregistrée ici pour l’instant : le site affiche les coordonnées
+            validées par défaut, préremplies ci-dessous. Enregistrez pour les prendre en main.
+          </Notice>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {CONTACT_FIELDS.map((f) => (
+            <div key={f.key} className={f.long ? 'sm:col-span-2' : ''}>
+              <Field label={f.label} hint={f.hint}>
+                {f.long ? (
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    maxLength={300}
+                    value={values[f.key]}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                ) : (
+                  <input
+                    className={inputClass}
+                    value={values[f.key]}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                )}
+              </Field>
+            </div>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={button} onChange={(e) => setButton(e.target.checked)} />
+          Afficher le bouton WhatsApp flottant sur le site et les écrans publics
+        </label>
+        <p className="text-xs text-slate-500">
+          {preview ? (
+            <>
+              Le bouton ouvrira :{' '}
+              <a
+                href={preview}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all underline"
+              >
+                {preview}
+              </a>
+            </>
+          ) : (
+            'Sans numéro ni lien WhatsApp, le bouton n’est pas affiché.'
+          )}
+        </p>
+        <ErrorBox error={error} />
+        {saved && (
+          <Notice>
+            Coordonnées enregistrées : elles s’affichent dès le prochain chargement du site.
+          </Notice>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-500">
+            {initial.updatedAt ? `Dernière modification : ${formatDate(initial.updatedAt)}` : ''}
+          </span>
+          <Button type="submit" disabled={busy}>
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }

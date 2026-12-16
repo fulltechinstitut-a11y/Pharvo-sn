@@ -28,14 +28,48 @@ export const SLOGAN = 'Votre officine. Votre équipe. Votre contrôle.';
 
 export const ROTATING_WORDS = ['Chaque chiffre', 'Chaque vente', 'Chaque écart', 'Chaque lot'];
 
+/** Adresse de la page À propos (page à part entière, servie par le même site). */
+export const ABOUT_PATH = '/a-propos';
+
+/**
+ * Navigation principale. Les ancres sont préfixées par « / » : depuis la page À propos, elles
+ * ramènent à la section de l'accueil ; depuis l'accueil, elles défilent sans recharger.
+ */
 export const NAV = [
-  { href: '#modules', label: 'Fonctionnalités' },
-  { href: '#tarifs', label: 'Tarifs' },
-  { href: '#pionnieres', label: 'Officines pionnières' },
-  { href: '#support', label: 'Support' },
-  { href: '#securite', label: 'Sécurité' },
-  { href: '#faq', label: 'Questions' },
+  { href: '/#modules', label: 'Fonctionnalités' },
+  { href: '/#tarifs', label: 'Tarifs' },
+  { href: '/#pionnieres', label: 'Officines pionnières' },
+  { href: '/#support', label: 'Support' },
+  { href: '/#securite', label: 'Sécurité' },
+  { href: '/#faq', label: 'FAQ' },
+  { href: ABOUT_PATH, label: 'À propos' },
 ];
+
+/**
+ * Liens de l'équipe de développement, repris tels quels du document « lien RSN » fourni par
+ * la porteuse du projet (hyperliens du document, aucune adresse modifiée ni ajoutée).
+ */
+export const DEV_TEAM = {
+  name: 'Full Tech Institut',
+  links: [
+    {
+      kind: 'facebook',
+      label: 'Facebook',
+      href: 'https://www.facebook.com/share/1FCgSXmqEj/?mibextid=wwXIfr',
+    },
+    {
+      kind: 'instagram',
+      label: 'Instagram',
+      href: 'https://www.instagram.com/full_tech_institut?knvt=MTh3eWIxczB3ZzQw&utm_source=qr',
+    },
+    {
+      kind: 'linkedin',
+      label: 'LinkedIn',
+      href: 'https://www.linkedin.com/company/full-tech-institut/',
+    },
+    { kind: 'youtube', label: 'YouTube', href: 'https://www.youtube.com/@lajoker_impact' },
+  ],
+} as const;
 
 export interface Module {
   id: string;
