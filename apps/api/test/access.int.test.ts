@@ -503,4 +503,60 @@ describe.skipIf(!hasDb)('parcours d’accès simplifié (PostgreSQL)', () => {
       expect(r.status).toBe(409);
     });
   });
+
+  // En dernier : ces demandes comptent dans les limites, puis sont vieillies.
+  describe('limites des demandes publiques', () => {
+    const post = (name: string, ip: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/signup',
+        remoteAddress: ip,
+        payload: {
+          pharmacyName: `Limite ${run}`,
+          city: 'Dakar',
+          address: 'Rue 1',
+          licenseNumber: 'A1',
+          ownerFullName: 'Awa Diop',
+          email: address(name),
+          phone: '+221 77 123 45 67',
+        },
+      });
+    const age = (hours: number) =>
+      app.get(DatabaseService).withPlatform((c) =>
+        c.query(
+          `UPDATE signup_requests SET created_at = now() - make_interval(hours => $2)
+           WHERE pharmacy_name = $1`,
+          [`Limite ${run}`, hours],
+        ),
+      );
+    afterAll(() => age(48));
+
+    it('des envois simultanés pour la même adresse e-mail ne créent qu’une demande', async () => {
+      const codes = await Promise.all(
+        [1, 2, 3, 4].map(async () => (await post('double', '10.9.0.1')).statusCode),
+      );
+      expect(codes.sort()).toEqual([201, 409, 409, 409]);
+    });
+
+    it('une adresse partagée sert à 30 demandes par heure, même simultanées', async () => {
+      const shared = '10.9.0.2';
+      const codes = await Promise.all(
+        Array.from({ length: 33 }, async (_, n) => (await post(`p${n}`, shared)).statusCode),
+      );
+      expect(codes.filter((c) => c === 201)).toHaveLength(30);
+      expect(codes.filter((c) => c === 409)).toHaveLength(3);
+      // Les autres connexions ne sont pas touchées.
+      expect((await post('ailleurs', '10.9.0.3')).statusCode).toBe(201);
+      await age(2);
+      expect((await post('plus-tard', shared)).statusCode).toBe(201);
+    });
+
+    it('au-delà de 30 demandes sur 24 h, la demande est gardée sans accusé de réception', async () => {
+      expect((await post('hors-quota', '10.9.0.4')).statusCode).toBe(201);
+      expect(mailsTo(address('hors-quota'))).toHaveLength(0);
+      await age(48);
+      expect((await post('sous-quota', '10.9.0.4')).statusCode).toBe(201);
+      expect(mailsTo(address('sous-quota'))).toHaveLength(1);
+    });
+  });
 });

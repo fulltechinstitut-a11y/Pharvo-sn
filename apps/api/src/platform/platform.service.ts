@@ -21,8 +21,16 @@ import { TokensService } from '../identity/tokens.service';
 import { backofficeLink, MailService } from '../mail/mail.service';
 import { PlatformAuthService, type PlatformAuthContext } from './platform-auth.service';
 
-/** Demandes publiques acceptées par adresse IP et par heure (anti-abus simple). */
-const SIGNUPS_PER_IP_PER_HOUR = 5;
+/**
+ * Demandes publiques acceptées par adresse IP et par heure. Volontairement large : derrière un
+ * opérateur mobile ou la redirection de Vercel, plusieurs officines peuvent partager une adresse.
+ */
+const SIGNUPS_PER_IP_PER_HOUR = 30;
+/**
+ * Accusés de réception envoyés sur 24 h, toutes adresses confondues. Au-delà, la demande est
+ * enregistrée sans e-mail : une rafale n'épuise pas le quota utile aux liens d'accès.
+ */
+const SIGNUP_RECEIPTS_PER_DAY = 30;
 const DAY_MS = 86_400_000;
 
 export interface SignupView {
@@ -78,7 +86,9 @@ export class PlatformService {
   async submitSignup(input: SignupInput, meta: RequestMeta): Promise<{ id: string }> {
     // Champ piège rempli : réponse identique, rien n'est enregistré.
     if (input.website) return { id: '00000000-0000-4000-8000-000000000000' };
-    const created = await this.db.withPlatform(async (client) => {
+    const { id, receipt } = await this.db.withPlatform(async (client) => {
+      // Une demande à la fois : des envois simultanés ne contournent ni les limites ni le doublon.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('signup', 0))`);
       if (meta.ip) {
         const { rows } = await client.query<{ n: string }>(
           `SELECT count(*) AS n FROM signup_requests
@@ -86,7 +96,9 @@ export class PlatformService {
           [meta.ip],
         );
         if (Number(rows[0]!.n) >= SIGNUPS_PER_IP_PER_HOUR) {
-          throw new ConflictError('Trop de demandes envoyées. Réessayez plus tard.');
+          throw new ConflictError(
+            'Trop de demandes envoyées depuis cette connexion. Réessayez dans une heure ou contactez l’équipe PHARVO.',
+          );
         }
       }
       const pending = await client.query(
@@ -128,8 +140,13 @@ export class PlatformService {
         },
         meta.ip,
       );
-      return { id: rows[0]!.id };
+      const recent = await client.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM signup_requests
+         WHERE created_at > now() - interval '24 hours'`,
+      );
+      return { id: rows[0]!.id, receipt: recent.rows[0]!.n <= SIGNUP_RECEIPTS_PER_DAY };
     });
+    if (!receipt) return { id };
     // Aucun texte saisi par le demandeur : ce message part vers une adresse non vérifiée.
     await this.mail.send({
       to: input.email,
@@ -139,7 +156,7 @@ export class PlatformService {
         'Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.',
       ],
     });
-    return created;
+    return { id };
   }
 
   async listSignups(status?: SignupStatus): Promise<SignupView[]> {

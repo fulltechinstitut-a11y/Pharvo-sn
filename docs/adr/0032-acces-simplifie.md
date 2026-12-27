@@ -37,6 +37,10 @@ validation d'une officine en plusieurs opérations, mot de passe provisoire impo
 - **Force brute** : verrouillage du compte après 5 échecs (mot de passe ou code), comptés par la
   base ; un compte verrouillé ne dit plus si le mot de passe est bon ; les identifiants communs à
   plusieurs officines sont limités par essais, sans verrouiller personne.
+- **Demandes publiques** : 30 par heure et par adresse IP (au lieu de 5), car plusieurs officines
+  peuvent partager une adresse (opérateur mobile, redirection de Vercel). Une seule demande en cours
+  par e-mail, même en cas d'envois simultanés. Au-delà de 30 demandes sur 24 h, les suivantes sont
+  enregistrées sans accusé de réception, pour garder le quota d'e-mails aux liens d'accès.
 - **Mot de passe provisoire** (employés) : le serveur refuse tout au back-office tant qu'il n'est pas
   remplacé.
 

@@ -14,7 +14,8 @@ prestataire d'e-mail, de SMS ni de paiement n'est encore branché.
 
 - **Demande publique.** Une officine remplit le formulaire (`/#/inscription` du back-office) :
   officine, titulaire, e-mail, téléphone, identifiant souhaité, forfait envisagé. Aucun compte
-  n'est créé. Protections : champ piège anti-robot, 5 demandes par adresse IP et par heure, une
+  n'est créé. Protections : champ piège anti-robot, 5 demandes par adresse IP et par heure (30
+  depuis l'ADR-0032), une
   seule demande en attente par e-mail.
 - **Validation par l'équipe PHARVO.** Dans l'espace d'administration (`/#/admin`), la demande
   est vérifiée (appel, autorisation d'exercer) puis validée ou refusée avec motif. La validation
