@@ -7,6 +7,11 @@ export interface AuthContext {
   isOwner: boolean;
   mfaVerified: boolean;
   mfaEnrolled: boolean;
+  /**
+   * Mot de passe provisoire à remplacer avant tout autre accès. Back-office seulement : le poste
+   * de caisse n'a pas d'écran pour le changer et l'on y entre surtout par PIN.
+   */
+  passwordChangeRequired: boolean;
 }
 
 export interface RequestMeta {
@@ -26,5 +31,9 @@ export interface LoginResult {
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 export const SESSION_IDLE_MS = 30 * 60 * 1000;
 export const MFA_PENDING_TTL_MS = 5 * 60 * 1000;
+/** Première activation : le temps d'installer une application d'authentification. */
+export const MFA_ENROLL_TTL_MS = 30 * 60 * 1000;
+/** Sur un appareil de back-office, le code à 6 chiffres du titulaire est redemandé après 30 jours. */
+export const DEVICE_TRUST_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_FAILED_ATTEMPTS = 5;
 export const LOCK_DURATION_MS = 15 * 60 * 1000;

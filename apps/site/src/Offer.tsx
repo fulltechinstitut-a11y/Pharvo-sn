@@ -229,7 +229,8 @@ function TrialNotice() {
         <p className="font-semibold text-brand-900">Découverte gratuite de 15 jours</p>
         <p className="mt-1 text-sm text-slate-600">
           Toutes les fonctionnalités disponibles, sans engagement et sans paiement à l’inscription.
-          L’équipe PHARVO vérifie votre officine, puis vous remet vos accès.
+          L’équipe PHARVO vérifie votre officine, puis vous envoie par e-mail le lien pour créer
+          votre compte.
         </p>
       </div>
       <a href={signupUrl()} className={btnPrimary}>

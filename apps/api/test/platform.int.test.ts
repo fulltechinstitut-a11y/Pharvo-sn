@@ -8,6 +8,8 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
+import { MailService, type Mail } from '../src/mail/mail.service';
+import { DatabaseService } from '../src/database/database.service';
 import { currentTotp } from '../src/identity/secrets';
 import { PlatformAuthService } from '../src/platform/platform-auth.service';
 
@@ -26,12 +28,9 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
   let admin: string;
   let mfaSecret: string;
   let tenantId: string;
-  let creds: {
-    ownerLogin: string;
-    temporaryPassword: string;
-    deviceId: string;
-    deviceSecret: string;
-  };
+  let device: { id: string; secret: string };
+  const mails: Mail[] = [];
+  const PASSWORD = 'Officine-2026';
   const email = `admin-${randomUUID().slice(0, 8)}@pharvo.test`;
   const suffix = randomUUID().slice(0, 6);
 
@@ -61,21 +60,36 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
   const signup = (over: Record<string, unknown> = {}) => ({
     pharmacyName: `Pharmacie de Sor ${suffix}`,
     city: 'Saint-Louis',
+    address: '12 avenue Test',
+    licenseNumber: 'AUT-2026-001',
     ownerFullName: 'Mariama Sow',
     email: `mariama.${suffix}@exemple.sn`,
     phone: '+221 77 123 45 67',
-    ownerLogin: `mariama.${suffix}`,
     plan: 'dispensation',
     ...over,
   });
 
   const ownerLogin = () =>
-    call('POST', '/auth/login', {
-      deviceId: creds.deviceId,
-      deviceSecret: creds.deviceSecret,
-      login: creds.ownerLogin,
-      password: creds.temporaryPassword,
+    call('POST', '/auth/email-login', {
+      email: `mariama.${suffix}@exemple.sn`,
+      password: PASSWORD,
+      deviceId: device.id,
+      deviceSecret: device.secret,
     });
+  const linkFor = (to: string) =>
+    new URL(
+      mails
+        .filter((m) => m.to === to && m.action)
+        .at(-1)!
+        .action!.url.replace('#/', ''),
+    ).searchParams.get('jeton')!;
+  const activation = (token: string) => ({
+    token,
+    firstName: 'Mariama',
+    lastName: 'Sow',
+    password: PASSWORD,
+    deviceName: 'Ordinateur',
+  });
 
   beforeAll(async () => {
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
@@ -83,11 +97,17 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    vi.stubEnv('EMAIL_PROVIDER', 'console');
+    vi.spyOn(app.get(MailService), 'send').mockImplementation(async (m) => {
+      mails.push(m);
+      return true;
+    });
     await app.getHttpAdapter().getInstance().ready();
   });
 
   afterAll(async () => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     await app?.close();
   });
 
@@ -152,17 +172,32 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
     expect(list.some((s) => s.email === 'robot@x.sn')).toBe(false);
   });
 
-  it('la validation crée l’officine, le titulaire, le premier poste et 15 jours d’essai', async () => {
+  it('la validation envoie un lien ; l’activation crée l’officine et 15 jours d’essai', async () => {
     const list = (await call('GET', '/platform/signups?status=pending', undefined, admin))
       .body as unknown as { id: string; email: string }[];
     const req = list.find((s) => s.email === `mariama.${suffix}@exemple.sn`)!;
     const ok = await call('POST', `/platform/signups/${req.id}/approve`, {}, admin);
     expect(ok.status).toBe(200);
-    creds = ok.body as unknown as typeof creds;
-    tenantId = ok.body.tenantId as string;
-    expect(creds.ownerLogin).toBe(`mariama.${suffix}`);
+    // L'administrateur ne voit jamais le lien ni un mot de passe.
+    expect(ok.body).toEqual({ emailSent: true });
     const again = await call('POST', `/platform/signups/${req.id}/approve`, {}, admin);
     expect(again.status).toBe(409);
+
+    const tenantNames = async () =>
+      (
+        (await call('GET', '/platform/tenants', undefined, admin)).body as unknown as {
+          id: string;
+          name: string;
+        }[]
+      ).filter((x) => x.name === `Pharmacie de Sor ${suffix}`);
+    expect(await tenantNames()).toEqual([]);
+    const done = await call('POST', '/activation', activation(linkFor(req.email)));
+    expect(done.status).toBe(200);
+    device = {
+      id: (done.body.device as { id: string }).id,
+      secret: done.body.secret as string,
+    };
+    tenantId = (await tenantNames())[0]!.id;
 
     const login = await ownerLogin();
     expect(login.status).toBe(200);
@@ -173,6 +208,77 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
     }[];
     const t = tenants.find((x) => x.id === tenantId)!;
     expect(t.subscription).toMatchObject({ status: 'trial', plan: 'dispensation' });
+  });
+
+  it('une activation interrompue ne laisse ni officine ni lien perdu', async () => {
+    const pharmacyName = `Pharmacie Interrompue ${suffix}`;
+    await call('POST', '/signup', signup({ pharmacyName, email: `panne.${suffix}@exemple.sn` }));
+    const pending = async () =>
+      (
+        (await call('GET', '/platform/signups?status=pending', undefined, admin))
+          .body as unknown as { id: string; pharmacyName: string }[]
+      ).find((s) => s.pharmacyName === pharmacyName);
+    const count = async () =>
+      app.get(DatabaseService).withPlatform(async (c) => {
+        const { rows } = await c.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM tenants WHERE name = $1',
+          [pharmacyName],
+        );
+        return rows[0]!.n;
+      });
+    const id = (await pending())!.id;
+
+    expect((await call('POST', `/platform/signups/${id}/approve`, {}, admin)).status).toBe(200);
+    const token = linkFor(`panne.${suffix}@exemple.sn`);
+
+    // Panne à la toute dernière étape : l'officine et l'abonnement sont déjà écrits.
+    const auth = app.get(PlatformAuthService);
+    const audit = auth.audit.bind(auth);
+    const spy = vi.spyOn(auth, 'audit').mockImplementation(async (...args) => {
+      if (args[2] === 'signup.activated') throw new Error('panne simulée');
+      return audit(...args);
+    });
+    expect((await call('POST', '/activation', activation(token))).status).toBe(500);
+    spy.mockRestore();
+    expect(await count()).toBe(0);
+
+    // Deux clics simultanés sur le même lien, resté valable : une seule officine.
+    const both = await Promise.all([
+      call('POST', '/activation', activation(token)),
+      call('POST', '/activation', activation(token)),
+    ]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 410]);
+    expect(await count()).toBe(1);
+  });
+
+  it('administration : après 5 codes faux, le bon code est refusé', async () => {
+    const other = `admin-${randomUUID().slice(0, 8)}@pharvo.test`;
+    const { temporaryPassword } = await app.get(PlatformAuthService).createAdmin(other, 'Autre');
+    const token = (
+      await call('POST', '/platform/auth/login', { email: other, password: temporaryPassword })
+    ).body.token as string;
+    const secret = (await call('POST', '/platform/auth/mfa/setup', undefined, token)).body
+      .secret as string;
+    const good = currentTotp(secret);
+    const bad = good === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) {
+      const r = await call('POST', '/platform/auth/mfa/verify', { code: bad }, token);
+      expect(r.status).toBe(401);
+    }
+    const locked = await call('POST', '/platform/auth/mfa/verify', { code: good }, token);
+    expect(locked.status).toBe(423);
+    expect((await call('GET', '/platform/auth/me', undefined, token)).status).toBe(401);
+  });
+
+  it('toutes les tables sont protégées par la RLS', async () => {
+    const open = await app.get(DatabaseService).withPlatform(async (c) => {
+      const { rows } = await c.query<{ relname: string }>(
+        `SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace
+           AND relkind IN ('r', 'p') AND NOT relrowsecurity AND relname <> 'schema_migrations'`,
+      );
+      return rows.map((r) => r.relname);
+    });
+    expect(open).toEqual([]);
   });
 
   it('un compte d’officine n’entre jamais dans l’administration', async () => {
@@ -238,7 +344,7 @@ describe.skipIf(!hasDb)('inscription et administration PHARVO (PostgreSQL)', () 
           admin,
         )
       ).status,
-    ).toBe(204);
+    ).toBe(200);
   });
 
   it('bloque l’accès à la fin de l’essai, puis le rouvre après paiement', async () => {

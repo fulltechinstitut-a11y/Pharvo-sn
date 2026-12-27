@@ -36,29 +36,44 @@ const optionalText = (max: number) =>
     .default(null)
     .transform((v) => (v ? v : null));
 
-/** Identifiant de connexion du titulaire : lettres minuscules, chiffres, point, tiret. */
-export const loginSchema = z
+/**
+ * Identifiant de caisse à partir du nom : « Awa Diop » → « awa.diop ». Toujours valide (3 à 40
+ * caractères), même pour un nom très court ou écrit dans un autre alphabet.
+ */
+export function loginFromName(fullName: string): string {
+  const base = fullName
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+    .slice(0, 40)
+    .replace(/\.+$/, '');
+  return base.length >= 3 ? base : `titulaire${base ? `.${base}` : ''}`;
+}
+
+export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(
-    /^[a-z0-9][a-z0-9._-]{2,39}$/,
-    'Identifiant : 3 à 40 caractères (lettres, chiffres, . _ -)',
-  );
+  .email('Adresse e-mail invalide')
+  .max(120);
 
 export const signupInputSchema = z
   .object({
     pharmacyName: z.string().trim().min(3).max(120),
     city: z.string().trim().min(2).max(80),
-    address: optionalText(200),
+    address: z.string().trim().min(3, 'Adresse de l’officine à préciser').max(200),
+    /** Numéro d'autorisation d'exploiter l'officine, vérifié par l'équipe PHARVO. */
+    licenseNumber: z.string().trim().min(2, 'Numéro d’autorisation à préciser').max(60),
     ownerFullName: z.string().trim().min(3).max(120),
-    email: z.string().trim().toLowerCase().email('Adresse e-mail invalide').max(120),
+    email: emailSchema,
     phone: z
       .string()
       .trim()
       .regex(/^\+?[0-9 ]{9,20}$/, 'Numéro de téléphone invalide'),
-    ownerLogin: loginSchema,
-    plan: z.enum(PLAN_KEYS),
+    /** Forfait choisi sur le site, s'il y en a un ; confirmé avant la fin de l'essai. */
+    plan: z.enum(PLAN_KEYS).default('dispensation'),
     message: optionalText(1000),
     /** Champ piège invisible : un robot le remplit, un humain non. */
     website: z.string().max(200).optional(),
@@ -66,8 +81,49 @@ export const signupInputSchema = z
   .strict();
 export type SignupInput = z.infer<typeof signupInputSchema>;
 
-export const SIGNUP_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export const SIGNUP_STATUSES = [
+  'pending',
+  'in_review',
+  'info_requested',
+  'approved',
+  'rejected',
+] as const;
 export type SignupStatus = (typeof SIGNUP_STATUSES)[number];
+
+export const SIGNUP_STATUS_LABELS: Record<SignupStatus, string> = {
+  pending: 'Nouvelle demande',
+  in_review: 'En cours de vérification',
+  info_requested: 'Informations complémentaires demandées',
+  approved: 'Validée',
+  rejected: 'Refusée',
+};
+
+/** Décisions possibles sur une demande, et statuts d'où elles partent. */
+export const SIGNUP_ACTIONS = {
+  review: { from: ['pending', 'info_requested'], to: 'in_review' },
+  request_info: { from: ['pending', 'in_review'], to: 'info_requested' },
+  approve: { from: ['pending', 'in_review', 'info_requested'], to: 'approved' },
+  reject: { from: ['pending', 'in_review', 'info_requested'], to: 'rejected' },
+} as const satisfies Record<string, { from: readonly SignupStatus[]; to: SignupStatus }>;
+export type SignupAction = keyof typeof SIGNUP_ACTIONS;
+
+export function signupActionAllowed(action: SignupAction, status: SignupStatus): boolean {
+  return (SIGNUP_ACTIONS[action].from as readonly SignupStatus[]).includes(status);
+}
+
+const personName = (label: string) => z.string().trim().min(1, `${label} à préciser`).max(60);
+
+/** Activation par le responsable : rien n'y désigne l'officine, sauf le lien reçu par e-mail. */
+export const activationSchema = z
+  .object({
+    token: z.string().min(20).max(100),
+    firstName: personName('Prénom'),
+    lastName: personName('Nom'),
+    password: z.string().min(1).max(200),
+    deviceName: z.string().trim().min(2).max(60),
+  })
+  .strict();
+export type ActivationInput = z.infer<typeof activationSchema>;
 
 export const SUBSCRIPTION_STATUSES = ['trial', 'active', 'suspended'] as const;
 export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];

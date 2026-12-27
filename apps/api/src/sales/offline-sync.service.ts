@@ -105,6 +105,7 @@ export class OfflineSyncService {
       isOwner: user.is_owner,
       mfaVerified: true,
       mfaEnrolled: user.mfa_enabled_at !== null,
+      passwordChangeRequired: false,
     };
     if (user.status !== 'active') {
       return this.keep(

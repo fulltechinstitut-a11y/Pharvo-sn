@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { post } from '../api';
 import type { Me } from '../types';
-import { Button, ErrorBox, Field, Modal, inputClass, useAction } from '../ui';
+import { Button, ErrorBox, Modal, PasswordField, useAction } from '../ui';
 
 /**
  * Remplacement de son propre mot de passe (ADR-0017). Les autres sessions du compte sont
@@ -32,40 +32,32 @@ export function PasswordForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <Field label={provisional ? 'Mot de passe provisoire' : 'Mot de passe actuel'}>
-        <input
-          type="password"
-          autoComplete="current-password"
-          className={inputClass}
-          required
-          value={current}
-          onChange={(e) => setCurrent(e.target.value)}
-        />
-      </Field>
-      <Field
+      <PasswordField
+        label={provisional ? 'Mot de passe provisoire' : 'Mot de passe actuel'}
+        autoComplete="current-password"
+
+        required
+        value={current}
+        onChange={(e) => setCurrent(e.target.value)}
+      />
+      <PasswordField
         label="Nouveau mot de passe"
         hint="10 caractères minimum, avec des lettres et des chiffres. Connu de vous seul(e)."
-      >
-        <input
-          type="password"
-          autoComplete="new-password"
-          className={inputClass}
-          required
-          minLength={10}
-          value={next}
-          onChange={(e) => setNext(e.target.value)}
-        />
-      </Field>
-      <Field label="Confirmer le nouveau mot de passe">
-        <input
-          type="password"
-          autoComplete="new-password"
-          className={inputClass}
-          required
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-        />
-      </Field>
+        autoComplete="new-password"
+
+        required
+        minLength={10}
+        value={next}
+        onChange={(e) => setNext(e.target.value)}
+      />
+      <PasswordField
+        label="Confirmer le nouveau mot de passe"
+        autoComplete="new-password"
+
+        required
+        value={confirm}
+        onChange={(e) => setConfirm(e.target.value)}
+      />
       <ErrorBox error={error} />
       <Button type="submit" className="w-full" disabled={busy}>
         {busy ? 'Enregistrement…' : 'Enregistrer le nouveau mot de passe'}

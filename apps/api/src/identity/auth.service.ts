@@ -14,6 +14,7 @@ import {
   SubscriptionInactiveError,
   ConflictError,
   ForbiddenError,
+  NewDeviceError,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -25,6 +26,8 @@ import { DevicesService, type DeviceKind, type DeviceView } from './devices.serv
 import {
   LOCK_DURATION_MS,
   MAX_FAILED_ATTEMPTS,
+  DEVICE_TRUST_MS,
+  MFA_ENROLL_TTL_MS,
   MFA_PENDING_TTL_MS,
   SESSION_IDLE_MS,
   SESSION_TTL_MS,
@@ -34,6 +37,7 @@ import {
   type RequestMeta,
 } from './auth.types';
 import { governanceOp } from './governance';
+import { ThrottleService, type ThrottleKey } from './throttle.service';
 import {
   assertPasswordPolicy,
   hashSecret,
@@ -65,6 +69,7 @@ interface UserRecord {
   failed_attempts: number;
   locked_until: Date | null;
   must_change_password: boolean;
+  email: string | null;
 }
 
 export interface SessionView {
@@ -80,6 +85,12 @@ export interface SessionView {
   current: boolean;
 }
 
+/** Échecs tolérés, toutes adresses confondues, sur un identifiant porté par plusieurs officines. */
+const SHARED_LOGIN_MAX_FAILURES = 20;
+
+const lockedNow = (user: UserRecord): boolean =>
+  user.locked_until !== null && user.locked_until.getTime() > Date.now();
+
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: Error };
 
 const INVALID_CREDENTIALS = () =>
@@ -92,6 +103,7 @@ export class AuthService {
     private readonly accessLog: AccessLogService,
     private readonly journal: JournalService,
     private readonly devices: DevicesService,
+    private readonly throttle: ThrottleService,
   ) {}
 
   // --- Ajout d'un appareil par le titulaire -----------------------------------------------
@@ -112,33 +124,52 @@ export class AuthService {
     // officines, puis le mot de passe départage.
     const candidates = await this.db.withPlatform(async (client) => {
       const { rows } = await client.query<{ tenant_id: string; id: string }>(
-        `SELECT tenant_id, id FROM users WHERE login = $1 AND is_owner`,
+        // Une adresse contient toujours « @ », un identifiant jamais : aucune confusion possible.
+        `SELECT tenant_id, id FROM users WHERE (login = $1 OR email = $1) AND is_owner`,
         [login],
       );
       return rows;
     });
+    // Identifiant porté par plusieurs officines : un échec ne désigne aucun compte. On ne verrouille
+    // donc personne ; ce sont les essais eux-mêmes qui sont limités.
+    const shared = candidates.length > 1;
+    const throttleKeys: ThrottleKey[] = [
+      { key: `enroll:${login}:${meta.ip ?? '-'}`, max: MAX_FAILED_ATTEMPTS },
+      { key: `enroll:${login}`, max: SHARED_LOGIN_MAX_FAILURES },
+    ];
+    const locked = () =>
+      new AccountLockedError('Compte verrouillé temporairement après plusieurs échecs');
+    if (shared && (await this.throttle.isBlocked(throttleKeys))) throw locked();
+
     const matches: { tenantId: string; user: UserRecord }[] = [];
+    let lockedCount = 0;
     for (const c of candidates) {
-      const user = await this.db.withTenant(c.tenant_id, (client) => this.getUser(client, c.id));
-      if (await verifySecret(user.password_hash, input.password)) {
-        matches.push({ tenantId: c.tenant_id, user });
-      } else {
-        await this.db.withTenant(c.tenant_id, async (client) => {
-          if (!(user.locked_until && user.locked_until > new Date())) {
-            await this.registerFailure(client, user);
-          }
-          await this.accessLog.recordWith(client, c.tenant_id, {
-            event: 'device.enroll_failure',
-            userId: user.id,
-            ip: meta.ip,
-            detail: { login, reason: 'bad_secret' },
-          });
+      await this.db.withTenant(c.tenant_id, async (client) => {
+        const user = await this.getUserForUpdate(client, c.id);
+        // Compte verrouillé : le mot de passe n'est pas examiné, la réponse n'en dit donc rien.
+        const isLocked = lockedNow(user);
+        const valid = await verifySecret(isLocked ? null : user.password_hash, input.password);
+        if (valid) {
+          matches.push({ tenantId: c.tenant_id, user });
+          return;
+        }
+        if (isLocked) lockedCount += 1;
+        else if (!shared) await this.registerFailure(client, user);
+        await this.accessLog.recordWith(client, c.tenant_id, {
+          event: 'device.enroll_failure',
+          userId: user.id,
+          ip: meta.ip,
+          detail: { login, reason: isLocked ? 'locked' : 'bad_secret' },
         });
-      }
+      });
     }
     if (!candidates.length) await verifySecret(null, input.password);
-    if (matches.length !== 1) throw INVALID_CREDENTIALS();
-    const { tenantId, user } = matches[0]!;
+    if (matches.length !== 1) {
+      if (candidates.length && lockedCount === candidates.length) throw locked();
+      if (shared) await this.throttle.fail(throttleKeys);
+      throw INVALID_CREDENTIALS();
+    }
+    const { tenantId, user: matched } = matches[0]!;
 
     const outcome = await this.db.withTenant(
       tenantId,
@@ -148,18 +179,15 @@ export class AuthService {
         const fail = async (reason: string, error: Error) => {
           await this.accessLog.recordWith(client, tenantId, {
             event: 'device.enroll_failure',
-            userId: user.id,
+            userId: matched.id,
             ip: meta.ip,
             detail: { login, reason },
           });
           return { ok: false as const, error };
         };
-        if (user.locked_until && user.locked_until > new Date()) {
-          return fail(
-            'locked',
-            new AccountLockedError('Compte verrouillé temporairement après plusieurs échecs'),
-          );
-        }
+        // Relu sous verrou : un même code envoyé deux fois en parallèle ne sert qu'une fois.
+        const user = await this.getUserForUpdate(client, matched.id);
+        if (lockedNow(user)) return fail('locked', locked());
         if (user.status !== 'active') return fail(`status_${user.status}`, INVALID_CREDENTIALS());
         if (!user.mfa_enabled_at || !user.mfa_secret_enc) {
           return fail(
@@ -197,11 +225,20 @@ export class AuthService {
           const token = randomToken();
           const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
           const { rows } = await client.query<{ id: string }>(
-            `INSERT INTO auth_sessions (tenant_id, user_id, device_id, token_hash, method, mfa_verified, expires_at)
-             VALUES ($1, $2, $3, $4, 'password', true, $5) RETURNING id`,
-            [tenantId, user.id, created.device.id, sha256Hex(token), expiresAt],
+            `INSERT INTO auth_sessions (tenant_id, user_id, device_id, token_hash, method, mfa_verified, expires_at,
+               last_seen_at)
+             VALUES ($1, $2, $3, $4, 'password', true, $5, $6) RETURNING id`,
+            [
+              tenantId,
+              user.id,
+              created.device.id,
+              sha256Hex(token),
+              expiresAt,
+              new Date(Date.now()),
+            ],
           );
           sessionId = rows[0]!.id;
+          await this.trustDeviceWith(client, tenantId, user.id, created.device.id);
           session = {
             token,
             expiresAt: expiresAt.toISOString(),
@@ -248,6 +285,54 @@ export class AuthService {
     return this.login('pin', input.deviceId, input.deviceSecret, input.login, input.pin, meta);
   }
 
+  /**
+   * Connexion par e-mail et mot de passe (ADR-0032). L'adresse vérifiée désigne le compte et donc
+   * l'officine ; l'appareil, s'il est déjà connu, est présenté sans rien demander. Sur un appareil
+   * inconnu, un mot de passe seul ne suffit jamais : le titulaire donne son code à 6 chiffres
+   * (`enrollDevice`), un employé demande au titulaire d'ajouter l'appareil.
+   */
+  async loginWithEmail(
+    input: {
+      email: string;
+      password: string;
+      deviceId?: string | undefined;
+      deviceSecret?: string | undefined;
+    },
+    meta: RequestMeta,
+  ): Promise<LoginResult> {
+    const found = await this.db.withPlatform(async (client) => {
+      const { rows } = await client.query<{ id: string; tenant_id: string }>(
+        'SELECT id, tenant_id FROM users WHERE email = $1',
+        [input.email],
+      );
+      return rows[0] ?? null;
+    });
+    if (!found) {
+      await verifySecret(null, input.password);
+      throw INVALID_CREDENTIALS();
+    }
+    const known = input.deviceId ? await this.resolveDevice(input.deviceId) : null;
+    const device =
+      known &&
+      known.tenantId === found.tenant_id &&
+      known.status === 'active' &&
+      known.kind === 'backoffice' &&
+      safeEqualHex(known.secretHash, sha256Hex(input.deviceSecret ?? ''))
+        ? known
+        : null;
+    return this.signIn(
+      {
+        tenantId: found.tenant_id,
+        device,
+        method: 'password',
+        login: input.email,
+        secret: input.password,
+        find: (client) => this.getUserForUpdate(client, found.id),
+      },
+      meta,
+    );
+  }
+
   private async login(
     method: 'password' | 'pin',
     deviceId: string,
@@ -273,12 +358,40 @@ export class AuthService {
       throw new UnauthorizedError('Poste non autorisé', 'device_not_authorized');
     }
 
+    return this.signIn(
+      {
+        tenantId: device.tenantId,
+        device,
+        method,
+        login,
+        secret,
+        find: (client) => this.findUserByLogin(client, login, true),
+      },
+      meta,
+    );
+  }
+
+  /** Vérifications communes à toutes les connexions, puis ouverture de la session. */
+  private async signIn(
+    request: {
+      tenantId: string;
+      /** Absent : appareil inconnu (connexion par e-mail seulement). */
+      device: DeviceRecord | null;
+      method: 'password' | 'pin';
+      login: string;
+      secret: string;
+      find: (client: PoolClient) => Promise<UserRecord | null>;
+    },
+    meta: RequestMeta,
+  ): Promise<LoginResult> {
+    const { tenantId, device, method, login, secret } = request;
+    const deviceId = device?.id ?? null;
     const outcome = await this.db.withTenant(
-      device.tenantId,
+      tenantId,
       async (client): Promise<Outcome<LoginResult>> => {
-        const user = await this.findUserByLogin(client, login);
+        const user = await request.find(client);
         const fail = async (reason: string, error: Error = INVALID_CREDENTIALS()) => {
-          await this.accessLog.recordWith(client, device.tenantId, {
+          await this.accessLog.recordWith(client, tenantId, {
             event: 'login.failure',
             userId: user?.id ?? null,
             deviceId,
@@ -288,7 +401,7 @@ export class AuthService {
           return { ok: false as const, error };
         };
 
-        if (user?.locked_until && user.locked_until > new Date()) {
+        if (user && lockedNow(user)) {
           return fail(
             'locked',
             new AccountLockedError('Compte verrouillé temporairement après plusieurs échecs'),
@@ -312,7 +425,7 @@ export class AuthService {
             ),
           );
         }
-        if (method === 'pin' && device.kind !== 'pos') {
+        if (method === 'pin' && device?.kind !== 'pos') {
           return fail(
             'pin_not_allowed_on_device',
             new ForbiddenError('Connexion par PIN réservée aux postes de caisse'),
@@ -323,46 +436,116 @@ export class AuthService {
           'UPDATE users SET failed_attempts = 0, locked_until = NULL WHERE id = $1',
           [user.id],
         );
-        const mfa: MfaState = !user.is_owner
-          ? 'none'
-          : user.mfa_enabled_at
-            ? 'required'
-            : 'enrollment_required';
-        const token = randomToken();
-        const expiresAt = new Date(
-          Date.now() + (mfa === 'none' ? SESSION_TTL_MS : MFA_PENDING_TTL_MS),
-        );
-        const { rows } = await client.query<{ id: string }>(
-          `INSERT INTO auth_sessions (tenant_id, user_id, device_id, token_hash, method, mfa_verified, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-          [device.tenantId, user.id, deviceId, sha256Hex(token), method, mfa === 'none', expiresAt],
-        );
-        await this.accessLog.recordWith(client, device.tenantId, {
-          event: 'login.success',
-          userId: user.id,
-          deviceId,
-          sessionId: rows[0]!.id,
-          ip: meta.ip,
-          detail: { method, mfa },
-        });
+        if (!deviceId) {
+          if (user.is_owner && user.mfa_enabled_at) {
+            return fail(
+              'new_device',
+              new NewDeviceError(
+                'Nouvel appareil : saisissez le code à 6 chiffres de votre application d’authentification',
+              ),
+            );
+          }
+          return fail(
+            'unknown_device',
+            new NewDeviceError(
+              user.is_owner
+                ? 'Votre double authentification n’est pas encore activée. Utilisez l’appareil de votre activation, ou « Mot de passe oublié » pour recevoir un nouveau lien.'
+                : 'Cet appareil n’est pas encore ajouté à la pharmacie. Demandez au titulaire de s’y connecter une fois.',
+              'device_not_authorized',
+            ),
+          );
+        }
         return {
           ok: true,
-          value: {
-            token,
-            expiresAt: expiresAt.toISOString(),
-            mfa,
-            user: {
-              id: user.id,
-              fullName: user.full_name,
-              login: user.login,
-              isOwner: user.is_owner,
-            },
-          },
+          value: await this.openSessionWith(client, tenantId, user.id, deviceId, meta, method),
         };
       },
     );
     if (!outcome.ok) throw outcome.error;
     return outcome.value;
+  }
+
+  /**
+   * Ouvre une session pour une personne déjà vérifiée par l'appelant, dans sa transaction. Le
+   * titulaire doit encore donner son code, sauf sur un appareil où il l'a fait depuis moins de
+   * 30 jours.
+   */
+  async openSessionWith(
+    client: PoolClient,
+    tenantId: string,
+    userId: string,
+    deviceId: string,
+    meta: RequestMeta,
+    method: 'password' | 'pin' = 'password',
+  ): Promise<LoginResult> {
+    const user = await this.getUser(client, userId);
+    const now = Date.now();
+    const trusted =
+      user.is_owner && user.mfa_enabled_at !== null
+        ? Boolean(
+            (
+              await client.query(
+                `SELECT 1 FROM trusted_devices
+                 WHERE user_id = $1 AND device_id = $2 AND trusted_until > $3`,
+                [userId, deviceId, new Date(now)],
+              )
+            ).rowCount,
+          )
+        : false;
+    const mfa: MfaState =
+      !user.is_owner || trusted ? 'none' : user.mfa_enabled_at ? 'required' : 'enrollment_required';
+    const ttl = {
+      none: SESSION_TTL_MS,
+      required: MFA_PENDING_TTL_MS,
+      enrollment_required: MFA_ENROLL_TTL_MS,
+    }[mfa];
+    const token = randomToken();
+    const expiresAt = new Date(now + ttl);
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO auth_sessions (tenant_id, user_id, device_id, token_hash, method, mfa_verified, expires_at,
+         last_seen_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [
+        tenantId,
+        userId,
+        deviceId,
+        sha256Hex(token),
+        method,
+        mfa === 'none',
+        expiresAt,
+        new Date(now),
+      ],
+    );
+    await this.accessLog.recordWith(client, tenantId, {
+      event: 'login.success',
+      userId,
+      deviceId,
+      sessionId: rows[0]!.id,
+      ip: meta.ip,
+      detail: { method, mfa, ...(trusted ? { trustedDevice: true } : {}) },
+    });
+    return {
+      token,
+      expiresAt: expiresAt.toISOString(),
+      mfa,
+      user: { id: user.id, fullName: user.full_name, login: user.login, isOwner: user.is_owner },
+    };
+  }
+
+  /** Code à 6 chiffres donné : pas de nouveau code sur cet appareil de back-office avant 30 jours. */
+  private async trustDeviceWith(
+    client: PoolClient,
+    tenantId: string,
+    userId: string,
+    deviceId: string,
+  ): Promise<void> {
+    await client.query(
+      `INSERT INTO trusted_devices (tenant_id, user_id, device_id, trusted_until)
+       SELECT tenant_id, $2, id, $4 FROM devices
+       WHERE id = $3 AND tenant_id = $1 AND kind = 'backoffice'
+       ON CONFLICT (tenant_id, user_id, device_id) DO UPDATE SET trusted_until = $4`,
+      [tenantId, userId, deviceId, new Date(Date.now() + DEVICE_TRUST_MS)],
+    );
   }
 
   /**
@@ -378,7 +561,7 @@ export class AuthService {
   ): Promise<{ ok: true; userId: string; isOwner: boolean } | { ok: false; reason: string }> {
     const user = await this.findUserByLogin(client, login);
     if (!user) return { ok: false, reason: 'unknown_login' };
-    if (user.locked_until && user.locked_until > new Date()) return { ok: false, reason: 'locked' };
+    if (lockedNow(user)) return { ok: false, reason: 'locked' };
     const valid =
       (await verifySecret(user.password_hash, secret)) ||
       (!user.is_owner && (await verifySecret(user.pin_hash, secret)));
@@ -394,18 +577,14 @@ export class AuthService {
   }
 
   private async registerFailure(client: PoolClient, user: UserRecord): Promise<void> {
-    const attempts = user.failed_attempts + 1;
-    if (attempts >= MAX_FAILED_ATTEMPTS) {
-      await client.query('UPDATE users SET failed_attempts = 0, locked_until = $2 WHERE id = $1', [
-        user.id,
-        new Date(Date.now() + LOCK_DURATION_MS),
-      ]);
-    } else {
-      await client.query('UPDATE users SET failed_attempts = $2 WHERE id = $1', [
-        user.id,
-        attempts,
-      ]);
-    }
+    // Incrément fait par la base : des essais envoyés en parallèle comptent tous.
+    await client.query(
+      `UPDATE users SET
+         locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN $3 ELSE locked_until END,
+         failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END
+       WHERE id = $1`,
+      [user.id, MAX_FAILED_ATTEMPTS, new Date(Date.now() + LOCK_DURATION_MS)],
+    );
   }
 
   // --- Vérification de chaque requête ------------------------------------------------------
@@ -439,9 +618,12 @@ export class AuthService {
           is_owner: boolean;
           mfa_enabled_at: Date | null;
           device_status: string;
+          device_kind: 'pos' | 'backoffice';
+          must_change_password: boolean;
         }>(
           `SELECT s.user_id, s.device_id, s.mfa_verified, s.last_seen_at, s.expires_at, s.revoked_at,
-                u.status AS user_status, u.is_owner, u.mfa_enabled_at, d.status AS device_status
+                u.status AS user_status, u.is_owner, u.mfa_enabled_at, u.must_change_password,
+                d.status AS device_status, d.kind AS device_kind
          FROM auth_sessions s
          JOIN users u ON u.id = s.user_id
          JOIN devices d ON d.id = s.device_id
@@ -471,8 +653,9 @@ export class AuthService {
         const blocked = await subscriptionBlock(client);
         if (blocked) return { ok: false, error: blocked };
         if (now - s.last_seen_at.getTime() > 60_000) {
-          await client.query('UPDATE auth_sessions SET last_seen_at = now() WHERE id = $1', [
+          await client.query('UPDATE auth_sessions SET last_seen_at = $2 WHERE id = $1', [
             located.id,
+            new Date(now),
           ]);
         }
         return {
@@ -485,6 +668,7 @@ export class AuthService {
             isOwner: s.is_owner,
             mfaVerified: s.mfa_verified,
             mfaEnrolled: s.mfa_enabled_at !== null,
+            passwordChangeRequired: s.must_change_password && s.device_kind === 'backoffice',
           },
         };
       },
@@ -548,7 +732,8 @@ export class AuthService {
     const outcome = await this.db.withTenant(
       auth.tenantId,
       async (client): Promise<Outcome<void>> => {
-        const user = await this.getUser(client, auth.userId);
+        const user = await this.getUserForUpdate(client, auth.userId);
+        if (lockedNow(user)) return this.closeLocked(client, auth, meta);
         if (!user.mfa_secret_enc)
           return { ok: false, error: new ValidationError('Aucun secret MFA à vérifier') };
         const lastStep = user.mfa_last_step === null ? null : Number(user.mfa_last_step);
@@ -568,6 +753,7 @@ export class AuthService {
           };
         }
         await onSuccess(client, step);
+        await this.trustDeviceWith(client, auth.tenantId, auth.userId, auth.deviceId);
         await client.query(
           'UPDATE auth_sessions SET mfa_verified = true, expires_at = $2 WHERE id = $1',
           [auth.sessionId, new Date(Date.now() + SESSION_TTL_MS)],
@@ -580,6 +766,33 @@ export class AuthService {
     if (!outcome.ok) throw outcome.error;
   }
 
+  /**
+   * Compte verrouillé pendant une session : la session est fermée. Sans cela, un voleur de mot de
+   * passe pourrait essayer des codes à 6 chiffres sans limite.
+   */
+  private async closeLocked(
+    client: PoolClient,
+    auth: AuthContext,
+    meta: RequestMeta,
+  ): Promise<{ ok: false; error: Error }> {
+    await client.query(
+      `UPDATE auth_sessions SET revoked_at = now(), revoked_reason = 'account_locked'
+       WHERE id = $1 AND revoked_at IS NULL`,
+      [auth.sessionId],
+    );
+    await this.accessLog.recordWith(client, auth.tenantId, {
+      event: 'session.locked',
+      userId: auth.userId,
+      deviceId: auth.deviceId,
+      sessionId: auth.sessionId,
+      ip: meta.ip,
+    });
+    return {
+      ok: false,
+      error: new AccountLockedError('Compte verrouillé temporairement après plusieurs échecs'),
+    };
+  }
+
   // --- Session courante ---------------------------------------------------------------------
 
   async me(auth: AuthContext): Promise<
@@ -587,6 +800,7 @@ export class AuthService {
       mfaEnrolled: boolean;
       mfaVerified: boolean;
       mustChangePassword: boolean;
+      email: string | null;
     }
   > {
     return this.db.withTenant(auth.tenantId, async (client) => {
@@ -599,6 +813,7 @@ export class AuthService {
         mfaEnrolled: auth.mfaEnrolled,
         mfaVerified: auth.mfaVerified,
         mustChangePassword: u.must_change_password,
+        email: u.email,
       };
     });
   }
@@ -634,7 +849,8 @@ export class AuthService {
     const outcome = await this.db.withTenant(
       auth.tenantId,
       async (client): Promise<Outcome<void>> => {
-        const user = await this.getUser(client, auth.userId);
+        const user = await this.getUserForUpdate(client, auth.userId);
+        if (lockedNow(user)) return this.closeLocked(client, auth, meta);
         if (!(await verifySecret(user.password_hash, current))) {
           await this.registerFailure(client, user);
           await this.accessLog.recordWith(client, auth.tenantId, {
@@ -654,12 +870,39 @@ export class AuthService {
          WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL`,
           [auth.userId, auth.sessionId],
         );
+        await client.query(
+          'UPDATE trusted_devices SET trusted_until = $3 WHERE user_id = $1 AND device_id <> $2',
+          [auth.userId, auth.deviceId, new Date(Date.now())],
+        );
         await this.accessLog.recordWith(client, auth.tenantId, {
           event: 'password.changed',
           userId: auth.userId,
           sessionId: auth.sessionId,
           ip: meta.ip,
         });
+        return { ok: true, value: undefined };
+      },
+    );
+    if (!outcome.ok) throw outcome.error;
+  }
+
+  /** Redemande son mot de passe à la personne connectée, avant un changement sensible. */
+  async confirmPassword(auth: AuthContext, password: string, meta: RequestMeta): Promise<void> {
+    const outcome = await this.db.withTenant(
+      auth.tenantId,
+      async (client): Promise<Outcome<void>> => {
+        const user = await this.getUserForUpdate(client, auth.userId);
+        if (lockedNow(user)) return this.closeLocked(client, auth, meta);
+        if (!(await verifySecret(user.password_hash, password))) {
+          await this.registerFailure(client, user);
+          await this.accessLog.recordWith(client, auth.tenantId, {
+            event: 'password.confirm_failure',
+            userId: auth.userId,
+            sessionId: auth.sessionId,
+            ip: meta.ip,
+          });
+          return { ok: false, error: new ForbiddenError('Mot de passe incorrect') };
+        }
         return { ok: true, value: undefined };
       },
     );
@@ -791,11 +1034,26 @@ export class AuthService {
     });
   }
 
-  private async findUserByLogin(client: PoolClient, login: string): Promise<UserRecord | null> {
-    const { rows } = await client.query<UserRecord>('SELECT * FROM users WHERE login = $1', [
-      login.trim().toLowerCase(),
-    ]);
+  private async findUserByLogin(
+    client: PoolClient,
+    login: string,
+    lock = false,
+  ): Promise<UserRecord | null> {
+    const { rows } = await client.query<UserRecord>(
+      `SELECT * FROM users WHERE login = $1 ${lock ? 'FOR UPDATE' : ''}`,
+      [login.trim().toLowerCase()],
+    );
     return rows[0] ?? null;
+  }
+
+  /** Même lecture, ligne verrouillée : les essais sur un compte passent un par un. */
+  private async getUserForUpdate(client: PoolClient, userId: string): Promise<UserRecord> {
+    const { rows } = await client.query<UserRecord>(
+      'SELECT * FROM users WHERE id = $1 FOR UPDATE',
+      [userId],
+    );
+    if (!rows[0]) throw new NotFoundError('Utilisateur introuvable');
+    return rows[0];
   }
 
   private async getUser(client: PoolClient, userId: string): Promise<UserRecord> {

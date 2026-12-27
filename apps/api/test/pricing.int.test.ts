@@ -12,6 +12,7 @@ import { AppModule } from '../src/app.module';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { DatabaseService } from '../src/database/database.service';
 import { currentTotp } from '../src/identity/secrets';
+import { acceptGivenPasswords } from './helpers';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -125,6 +126,7 @@ describe.skipIf(!hasDb)('remises et prix (PostgreSQL)', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    acceptGivenPasswords(app);
     await app.getHttpAdapter().getInstance().ready();
     a = await app.get(BootstrapService).bootstrap({
       pharmacyName: 'Pharmacie des Almadies (test S9 remises)',

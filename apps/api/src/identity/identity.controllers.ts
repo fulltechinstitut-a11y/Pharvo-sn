@@ -1,12 +1,14 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { emailSchema } from '@pharvo/domain';
 import { z } from 'zod';
 import { NotFoundError } from '../common/errors';
 import { parseBody } from '../common/validation';
 import { PermissionsService } from '../access/permissions.service';
+import { AccountService } from './account.service';
 import { AccessLogService } from './access-log.service';
 import { AuthService } from './auth.service';
 import type { AuthContext, RequestMeta } from './auth.types';
-import { AllowPendingMfa, CurrentAuth, Meta, Public } from './decorators';
+import { AllowPendingMfa, AllowProvisionalPassword, CurrentAuth, Meta, Public } from './decorators';
 import { DevicesService } from './devices.service';
 import { requireOwner } from './governance';
 import { UsersService } from './users.service';
@@ -22,7 +24,10 @@ function idParam(value: string): string {
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly account: AccountService,
+  ) {}
 
   @Public()
   @Post('login')
@@ -35,6 +40,25 @@ export class AuthController {
     return this.auth.loginWithPassword(input, meta);
   }
 
+  /** Connexion quotidienne : e-mail et mot de passe. L'appareil est reconnu sans rien demander. */
+  @Public()
+  @Post('email-login')
+  @HttpCode(200)
+  emailLogin(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    const input = parseBody(
+      z
+        .object({
+          email: emailSchema,
+          password: z.string().min(1).max(200),
+          deviceId: z.string().min(1).max(100).optional(),
+          deviceSecret: z.string().min(1).max(200).optional(),
+        })
+        .strict(),
+      body,
+    );
+    return this.auth.loginWithEmail(input, meta);
+  }
+
   /** Ajout d'un appareil avec le compte du titulaire (identifiant, mot de passe, code MFA). */
   @Public()
   @Post('enroll-device')
@@ -43,7 +67,8 @@ export class AuthController {
     const input = parseBody(
       z
         .object({
-          login: z.string().trim().min(1).max(40),
+          /** Adresse e-mail vérifiée, ou ancien identifiant. */
+          login: z.string().trim().min(1).max(120),
           password: z.string().min(1).max(200),
           code: z.string().regex(/^[0-9]{6}$/, 'Code à 6 chiffres'),
           deviceName: z.string().trim().min(2).max(60),
@@ -110,6 +135,7 @@ export class AuthController {
     await this.auth.logout(auth, meta);
   }
 
+  @AllowProvisionalPassword()
   @Post('password')
   @HttpCode(204)
   async changePassword(
@@ -122,6 +148,22 @@ export class AuthController {
       body,
     );
     await this.auth.changePassword(auth, input.currentPassword, input.newPassword, meta);
+  }
+
+  /** Ajouter ou changer son adresse : un lien de vérification y est envoyé. */
+  @Post('email')
+  @HttpCode(202)
+  async requestEmail(
+    @CurrentAuth() auth: AuthContext,
+    @Body() body: unknown,
+    @Meta() meta: RequestMeta,
+  ) {
+    const input = parseBody(
+      z.object({ email: emailSchema, password: z.string().min(1).max(200) }).strict(),
+      body,
+    );
+    await this.account.requestEmail(auth, input.email, input.password, meta);
+    return { sent: true };
   }
 
   @Get('sessions')
@@ -137,6 +179,58 @@ export class AuthController {
     @Meta() meta: RequestMeta,
   ) {
     await this.auth.revokeSession(auth, idParam(id), meta);
+  }
+}
+
+const linkToken = z.string().min(20).max(100);
+
+/** Liens reçus par e-mail : publics, le jeton à usage unique fait foi. Toujours en POST. */
+@Public()
+@Controller('auth')
+export class PasswordResetController {
+  constructor(private readonly account: AccountService) {}
+
+  @Post('password-reset')
+  @HttpCode(202)
+  async request(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    await this.account.requestReset(
+      parseBody(z.object({ email: emailSchema }).strict(), body).email,
+      meta,
+    );
+    return { sent: true };
+  }
+
+  @Post('password-reset/confirm')
+  @HttpCode(200)
+  confirm(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    const input = parseBody(
+      z
+        .object({
+          token: linkToken,
+          password: z.string().min(1).max(200),
+          deviceName: z.string().trim().min(2).max(60),
+        })
+        .strict(),
+      body,
+    );
+    return this.account.confirmReset(input.token, input.password, input.deviceName, meta);
+  }
+
+  @Post('email/preview')
+  @HttpCode(200)
+  emailPreview(@Body() body: unknown) {
+    return this.account.emailPreview(
+      parseBody(z.object({ token: linkToken }).strict(), body).token,
+    );
+  }
+
+  @Post('email/confirm')
+  @HttpCode(200)
+  confirmEmail(@Body() body: unknown, @Meta() meta: RequestMeta) {
+    return this.account.confirmEmail(
+      parseBody(z.object({ token: linkToken }).strict(), body).token,
+      meta,
+    );
   }
 }
 

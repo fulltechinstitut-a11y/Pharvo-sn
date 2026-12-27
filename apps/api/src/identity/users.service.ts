@@ -29,6 +29,11 @@ export interface CreateUserInput {
   password: string;
   pin?: string | undefined;
   isOwner?: boolean | undefined;
+  /**
+   * Personne qui a elle-même choisi ce mot de passe et prouvé cette adresse par un lien
+   * (activation) : le mot de passe n'est pas provisoire.
+   */
+  verified?: { firstName: string; lastName: string; email: string } | undefined;
   /** Identifiant imposé (amorçage uniquement). */
   id?: string | undefined;
 }
@@ -133,8 +138,9 @@ export class UsersService {
       const { rows } = await c
         .query<UserRow>(
           `INSERT INTO users (id, tenant_id, full_name, login, password_hash, pin_hash, is_owner, created_by,
-                              must_change_password)
-           VALUES (COALESCE($8::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, true)
+                              must_change_password, first_name, last_name, email, email_verified_at)
+           VALUES (COALESCE($8::uuid, gen_random_uuid()), $1, $2, $3, $4, $5, $6, $7, $9, $10, $11,
+                   $12, $13)
            RETURNING id, full_name, login, is_owner, status, pin_hash, mfa_enabled_at, created_at`,
           [
             actor.tenantId,
@@ -145,9 +151,16 @@ export class UsersService {
             input.isOwner ?? false,
             actor.userId,
             input.id ?? null,
+            !input.verified,
+            input.verified?.firstName ?? null,
+            input.verified?.lastName ?? null,
+            input.verified?.email ?? null,
+            input.verified ? new Date(Date.now()) : null,
           ],
         )
         .catch((err: { code?: string; constraint?: string }) => {
+          if (err.code === '23505' && err.constraint === 'users_email')
+            throw new ConflictError('Cette adresse e-mail est déjà utilisée par un autre compte');
           if (err.code === '23505')
             throw new ConflictError(`L'identifiant « ${login} » est déjà utilisé`);
           if (err.code === '23514')

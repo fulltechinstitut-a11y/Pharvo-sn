@@ -21,10 +21,10 @@ const CHUNK = 500;
 const LOCK_ATTEMPTS = 300;
 
 /**
- * Tables jamais exportées : sessions de connexion (tout le monde se reconnecte après une
- * restauration) et tables de plateforme sans officine.
+ * Tables jamais exportées : sessions, liens reçus par e-mail et appareils de confiance. Après une
+ * restauration, tout le monde se reconnecte et aucun ancien accès n'est ranimé.
  */
-const EXCLUDED = new Set(['auth_sessions']);
+const EXCLUDED = new Set(['auth_sessions', 'account_tokens', 'trusted_devices']);
 
 export interface TenantDump {
   format: typeof BACKUP_FORMAT;
@@ -203,7 +203,9 @@ export async function eraseTenantWith(client: ClientBase, tenantId: string): Pro
   const order = await tenantTables(client);
   const all = [...order, ...EXCLUDED];
   await setUserTriggers(client, all, false);
-  await client.query('DELETE FROM auth_sessions WHERE tenant_id = $1', [tenantId]);
+  for (const t of EXCLUDED) {
+    await client.query(`DELETE FROM ${ident(t)} WHERE tenant_id = $1`, [tenantId]);
+  }
   for (const t of [...order].reverse()) {
     await client.query(
       `DELETE FROM ${ident(t)} WHERE ${t === 'tenants' ? 'id' : 'tenant_id'} = $1`,

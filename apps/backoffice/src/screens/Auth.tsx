@@ -3,15 +3,18 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { ApiError, post, tokenStore } from '../api';
 import { deviceStore } from '../device';
 import type { LoginResult, Me } from '../types';
-import { Button, ErrorBox, Field, inputClass, useAction } from '../ui';
+import { Button, ErrorBox, Field, inputClass, PasswordField, useAction } from '../ui';
 
-function AuthLayout({
+export function AuthLayout({
   title,
   subtitle,
+  offerSignup = false,
   children,
 }: {
   title: string;
   subtitle?: string;
+  /** Lien d'inscription : sur la page de connexion seulement. */
+  offerSignup?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -27,142 +30,42 @@ function AuthLayout({
         <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}
         <div className="mt-6">{children}</div>
-        <p className="mt-6 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
-          Votre officine n’utilise pas encore PHARVO ?{' '}
-          <a href="#/inscription" className="font-medium text-pharvo-700 underline">
-            Inscrire mon officine
-          </a>
-        </p>
+        {offerSignup && (
+          <p className="mt-6 border-t border-slate-100 pt-4 text-center text-sm text-slate-600">
+            Votre officine n’utilise pas encore PHARVO ?{' '}
+            <a href="#/inscription" className="font-medium text-pharvo-700 underline">
+              Inscrire mon officine
+            </a>
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
-/** Nom proposé pour l'appareil, d'après le navigateur (modifiable). */
+/** Nom proposé pour l'appareil, d'après le navigateur : « Ordinateur Windows · Chrome ». */
 export function guessDeviceName(ua = navigator.userAgent): string {
-  if (/iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'Tablette';
-  if (/Mobi|iPhone|Android/i.test(ua)) return 'Téléphone';
-  return 'Ordinateur';
-}
-
-/**
- * Première ouverture sur cet appareil. Le titulaire l'ajoute avec SON identifiant, son mot de
- * passe et le code à 6 chiffres de son application : pas de code de poste à recopier. Les codes
- * du poste restent possibles (lien en bas) pour les postes préparés à l'avance.
- */
-export function DeviceSetup({ onDone }: { onDone: () => void }) {
-  const [withCodes, setWithCodes] = useState(false);
-  return withCodes ? (
-    <DeviceCodesForm onDone={onDone} onBack={() => setWithCodes(false)} />
-  ) : (
-    <OwnerEnrollForm onDone={onDone} onUseCodes={() => setWithCodes(true)} />
-  );
-}
-
-function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCodes: () => void }) {
-  const [login, setLogin] = useState('');
-  const [password, setPassword] = useState('');
-  const [code, setCode] = useState('');
-  const [name, setName] = useState(() => guessDeviceName());
-  const { busy, error, run } = useAction();
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void run(async () => {
-      const r = await post<{
-        device: { id: string };
-        secret: string;
-        session: LoginResult | null;
-      }>('/auth/enroll-device', {
-        login: login.trim(),
-        password,
-        code,
-        deviceName: name.trim(),
-        kind: 'backoffice',
-      });
-      deviceStore.set({ id: r.device.id, secret: r.secret });
-      if (r.session) tokenStore.set(r.session.token);
-      onDone();
-    });
-  };
-
-  return (
-    <AuthLayout
-      title="Ajouter cet appareil"
-      subtitle="Première ouverture sur ce téléphone, cette tablette ou cet ordinateur. Le titulaire se connecte une fois avec SON identifiant : l'appareil est alors ajouté à la pharmacie."
-    >
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Identifiant du titulaire">
-          <input
-            className={inputClass}
-            value={login}
-            onChange={(e) => setLogin(e.target.value)}
-            placeholder="ex. fatou.sarr"
-            autoCapitalize="none"
-            autoComplete="username"
-            required
-            autoFocus
-          />
-        </Field>
-        <Field label="Mot de passe">
-          <input
-            className={inputClass}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Votre mot de passe"
-            autoComplete="current-password"
-            required
-          />
-        </Field>
-        <Field
-          label="Code à 6 chiffres"
-          hint="Affiché dans votre application d'authentification (Google Authenticator…)."
-        >
-          <input
-            className={`${inputClass} font-mono tracking-[0.3em]`}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            placeholder="123456"
-            required
-          />
-        </Field>
-        <Field label="Nom de cet appareil" hint="Pour le reconnaître dans le menu « Postes ».">
-          <input
-            className={inputClass}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="ex. Téléphone de Fatou"
-            required
-          />
-        </Field>
-        <ErrorBox error={error} />
-        <Button
-          type="submit"
-          className="w-full"
-          disabled={
-            busy || !login.trim() || !password || code.length !== 6 || name.trim().length < 2
-          }
-        >
-          {busy ? 'Ajout en cours…' : 'Ajouter cet appareil et me connecter'}
-        </Button>
-        <p className="text-xs text-slate-500">
-          Vous êtes employé ? Demandez au titulaire de faire cette étape une fois sur cet appareil.
-          Ensuite, chacun se connecte avec son propre identifiant.
-        </p>
-        <button
-          type="button"
-          onClick={onUseCodes}
-          className="text-xs font-medium text-pharvo-700 underline"
-        >
-          J'ai reçu les codes d'un poste préparé à l'avance
-        </button>
-      </form>
-    </AuthLayout>
-  );
+  const first = (list: [RegExp, string][]) => list.find(([re]) => re.test(ua))?.[1];
+  const tablet = /iPad|Tablet/i.test(ua) || (/Android/i.test(ua) && !/Mobile/i.test(ua));
+  const type = tablet ? 'Tablette' : /Mobi|iPhone|Android/i.test(ua) ? 'Téléphone' : 'Ordinateur';
+  const system = first([
+    [/iPhone/, 'iPhone'],
+    [/iPad/, 'iPad'],
+    [/Android/, 'Android'],
+    [/Windows/, 'Windows'],
+    [/CrOS/, 'ChromeOS'],
+    [/Macintosh/, 'Mac'],
+    [/Linux/, 'Linux'],
+  ]);
+  // Ordre voulu : Edge et Opera se présentent aussi comme Chrome, et Chrome comme Safari.
+  const browser = first([
+    [/Edg/, 'Edge'],
+    [/OPR/, 'Opera'],
+    [/Firefox|FxiOS/, 'Firefox'],
+    [/Chrome|CriOS/, 'Chrome'],
+    [/Safari/, 'Safari'],
+  ]);
+  return `${type}${system ? ` ${system}` : ''}${browser ? ` · ${browser}` : ''}`;
 }
 
 function DeviceCodesForm({ onDone, onBack }: { onDone: () => void; onBack: () => void }) {
@@ -216,92 +119,179 @@ function DeviceCodesForm({ onDone, onBack }: { onDone: () => void; onBack: () =>
           onClick={onBack}
           className="text-xs font-medium text-pharvo-700 underline"
         >
-          ← Ajouter plutôt avec le compte du titulaire
+          ← Revenir à la connexion
         </button>
       </form>
     </AuthLayout>
   );
 }
 
-const DEVICE_ERRORS = new Set(['device_not_authorized', 'device_revoked']);
-
-export function Login({
-  onLoggedIn,
-  onResetDevice,
-}: {
-  onLoggedIn: () => void;
-  onResetDevice: () => void;
-}) {
+/**
+ * Connexion (ADR-0032) : e-mail et mot de passe. L'appareil est reconnu sans rien demander ; sur un
+ * nouvel appareil, le titulaire ajoute le code à 6 chiffres de son application. L'ancien
+ * identifiant reste accepté dans le même champ.
+ */
+export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
+  const [step, setStep] = useState<'credentials' | 'code' | 'device_codes'>('credentials');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
-  const [deviceProblem, setDeviceProblem] = useState(false);
+  const [code, setCode] = useState('');
+  const [deviceName, setDeviceName] = useState(() => guessDeviceName());
   const { busy, error, setError, run } = useAction();
+  const id = login.trim().toLowerCase();
 
-  const submit = (e: FormEvent) => {
+  const askCode = () => {
+    setCode('');
+    setError(null);
+    setStep('code');
+  };
+
+  const submitCredentials = (e: FormEvent) => {
     e.preventDefault();
     const device = deviceStore.get();
-    if (!device) return onResetDevice();
+    const withEmail = id.includes('@');
+    if (!withEmail && !device) return askCode();
     void run(async () => {
       try {
-        const r = await post<LoginResult>('/auth/login', {
-          deviceId: device.id,
-          deviceSecret: device.secret,
-          login: login.trim(),
-          password,
-        });
+        const known = device ? { deviceId: device.id, deviceSecret: device.secret } : {};
+        const r = withEmail
+          ? await post<LoginResult>('/auth/email-login', { email: id, password, ...known })
+          : await post<LoginResult>('/auth/login', { login: id, password, ...known });
         tokenStore.set(r.token);
         onLoggedIn();
       } catch (err) {
-        if (err instanceof ApiError && DEVICE_ERRORS.has(err.code)) setDeviceProblem(true);
+        if (err instanceof ApiError && err.code === 'new_device') return askCode();
+        if (err instanceof ApiError && err.code === 'device_not_authorized' && !withEmail) {
+          // Appareil retiré par le titulaire : on repart comme sur un nouvel appareil.
+          deviceStore.clear();
+          return askCode();
+        }
         throw err;
       }
     });
   };
 
+  const submitCode = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const r = await post<{
+        device: { id: string };
+        secret: string;
+        session: LoginResult | null;
+      }>('/auth/enroll-device', {
+        login: id,
+        password,
+        code,
+        deviceName: deviceName.trim(),
+        kind: 'backoffice',
+      });
+      deviceStore.set({ id: r.device.id, secret: r.secret });
+      if (r.session) tokenStore.set(r.session.token);
+      onLoggedIn();
+    });
+  };
+
+  if (step === 'device_codes') {
+    const back = () => setStep('credentials');
+    return <DeviceCodesForm onDone={back} onBack={back} />;
+  }
+
+  if (step === 'code')
+    return (
+      <AuthLayout
+        title="Nouvel appareil"
+        subtitle="Saisissez le code à 6 chiffres affiché dans votre application d’authentification. Il ne sera redemandé sur cet appareil que dans 30 jours."
+      >
+        <form onSubmit={submitCode} className="space-y-4">
+          <CodeInput value={code} onChange={setCode} />
+          <Field
+            label="Nom de cet appareil"
+            hint="Pour le reconnaître et pouvoir le retirer s’il est perdu."
+          >
+            <input
+              className={inputClass}
+              value={deviceName}
+              onChange={(e) => setDeviceName(e.target.value)}
+              required
+              minLength={2}
+              maxLength={60}
+            />
+          </Field>
+          <ErrorBox error={error} />
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={busy || code.length !== 6 || deviceName.trim().length < 2}
+          >
+            {busy ? 'Vérification…' : 'Continuer'}
+          </Button>
+          <p className="text-xs text-slate-500">
+            Vous êtes employé ? Demandez au titulaire de se connecter une fois sur cet appareil.
+            Ensuite, chacun utilise son propre compte.
+          </p>
+          <Button
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              setError(null);
+              setStep('credentials');
+            }}
+          >
+            Retour
+          </Button>
+        </form>
+      </AuthLayout>
+    );
+
   return (
-    <AuthLayout
-      title="Connexion"
-      subtitle="Saisissez VOTRE identifiant et VOTRE mot de passe personnels (pas les codes du poste). Chaque action est signée de votre nom : n'utilisez jamais le compte d'un collègue."
-    >
-      <form onSubmit={submit} className="space-y-4">
+    <AuthLayout title="Connexion" offerSignup>
+      <form onSubmit={submitCredentials} className="space-y-4">
         <Field
-          label="Votre identifiant"
-          hint="Donné par le titulaire à la création de votre compte."
+          label="E-mail"
+          hint="Pas encore d’e-mail sur votre compte ? Saisissez votre identifiant."
         >
           <input
             className={inputClass}
             value={login}
-            onChange={(e) => setLogin(e.target.value)}
-            placeholder="ex. fatou.sarr (pas l'identifiant du poste)"
+            onChange={(e) => {
+              setLogin(e.target.value);
+              setError(null);
+            }}
+            inputMode="email"
             autoCapitalize="none"
             autoComplete="username"
+            spellCheck={false}
             required
             autoFocus
           />
         </Field>
-        <Field label="Votre mot de passe">
-          <input
-            className={inputClass}
-            type="password"
-            value={password}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setError(null);
-            }}
-            placeholder="Votre mot de passe personnel"
-            autoComplete="current-password"
-            required
-          />
-        </Field>
+        <PasswordField
+          label="Mot de passe"
+          value={password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            setError(null);
+          }}
+          autoComplete="current-password"
+          required
+        />
         <ErrorBox error={error} />
         <Button type="submit" className="w-full" disabled={busy}>
           {busy ? 'Connexion…' : 'Se connecter'}
         </Button>
-        {deviceProblem && (
-          <Button variant="ghost" className="w-full" onClick={onResetDevice}>
-            Ressaisir l'identité de ce poste
-          </Button>
-        )}
+        <a
+          href="#/mot-de-passe-oublie"
+          className="block text-center text-sm font-medium text-pharvo-700 underline"
+        >
+          Mot de passe oublié ?
+        </a>
+        <button
+          type="button"
+          onClick={() => setStep('device_codes')}
+          className="block w-full text-center text-xs text-slate-500 underline"
+        >
+          J’ai reçu les codes d’un poste préparé à l’avance
+        </button>
       </form>
     </AuthLayout>
   );
@@ -354,7 +344,7 @@ export function MfaEnroll({
   return (
     <AuthLayout
       title="Activer la double authentification"
-      subtitle={`${me.fullName}, en tant que titulaire, un code de votre téléphone vous sera demandé à chaque connexion.`}
+      subtitle={`${me.fullName}, en tant que titulaire, un code de votre téléphone vous sera demandé sur chaque nouvel appareil, puis tous les 30 jours.`}
     >
       <ol className="mb-4 list-decimal space-y-1 pl-5 text-sm text-slate-700">
         <li>

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { guessDeviceName } from './screens/Auth';
 
 const DEVICE = { id: '11111111-1111-4111-8111-111111111111', secret: 's' };
 
@@ -40,8 +41,14 @@ describe('Back-office App', () => {
     vi.unstubAllGlobals();
   });
 
-  it('à la première ouverture, le titulaire ajoute l’appareil avec son propre identifiant', async () => {
-    const fetchMock = vi.fn(async (url: string) => {
+  it('nouvel appareil : e-mail et mot de passe, puis le code à 6 chiffres', async () => {
+    const sent: Record<string, unknown>[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.body) sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      if (url.includes('/auth/email-login'))
+        return new Response(JSON.stringify({ code: 'new_device', message: 'Nouvel appareil' }), {
+          status: 403,
+        });
       if (url.includes('/auth/enroll-device'))
         return new Response(
           JSON.stringify({
@@ -52,7 +59,13 @@ describe('Back-office App', () => {
         );
       if (url.includes('/auth/me'))
         return new Response(
-          JSON.stringify({ ...cashier, isOwner: true, mfaEnrolled: true, mfaVerified: true }),
+          JSON.stringify({
+            ...cashier,
+            isOwner: true,
+            mfaEnrolled: true,
+            mfaVerified: true,
+            email: null,
+          }),
         );
       if (url.includes('/auth/permissions'))
         return new Response(
@@ -62,28 +75,90 @@ describe('Back-office App', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
-    expect(screen.getByRole('heading', { name: 'Ajouter cet appareil' })).toBeTruthy();
-    fireEvent.change(screen.getByPlaceholderText('ex. fatou.sarr'), {
-      target: { value: 'fatou.sarr' },
+    expect(await screen.findByRole('heading', { name: 'Connexion' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Inscrire mon officine' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^E-mail/), { target: { value: 'Fatou@Exemple.sn' } });
+    const password = screen.getByLabelText('Mot de passe') as HTMLInputElement;
+    fireEvent.change(password, { target: { value: 'Secret2026x' } });
+    expect(password.type).toBe('password');
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher : Mot de passe' }));
+    expect(password.type).toBe('text');
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect(await screen.findByRole('heading', { name: 'Nouvel appareil' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Inscrire mon officine' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Code à 6 chiffres'), { target: { value: '123456' } });
+    fireEvent.change(screen.getByLabelText(/^Nom de cet appareil/), {
+      target: { value: 'Ordinateur du bureau' },
     });
-    fireEvent.change(screen.getByPlaceholderText('Votre mot de passe'), {
-      target: { value: 'Secret2026x' },
-    });
-    fireEvent.change(screen.getByPlaceholderText('123456'), { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Ajouter cet appareil et me connecter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer' }));
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem('pharvo.device')!)).toEqual({
         id: DEVICE.id,
         secret: 'secret-genere',
       }),
     );
+    expect(sent[0]).toEqual({ email: 'fatou@exemple.sn', password: 'Secret2026x' });
+    expect(sent[1]).toMatchObject({
+      login: 'fatou@exemple.sn',
+      code: '123456',
+      deviceName: 'Ordinateur du bureau',
+    });
     expect(await screen.findByRole('button', { name: 'Postes (appareils)' })).toBeTruthy();
+    // Compte sans adresse : on propose de l'ajouter, sans bloquer.
+    expect(screen.getByRole('button', { name: 'Ajouter mon adresse' })).toBeTruthy();
   });
 
-  it('les codes d’un poste préparé à l’avance restent possibles', () => {
+  it('propose un nom d’appareil reconnaissable', () => {
+    const chrome = 'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0';
+    expect(
+      guessDeviceName(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36`),
+    ).toBe('Ordinateur Windows · Chrome');
+    expect(
+      guessDeviceName(
+        `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${chrome} Safari/537.36 Edg/140.0`,
+      ),
+    ).toBe('Ordinateur Windows · Edge');
+    expect(
+      guessDeviceName(`Mozilla/5.0 (Linux; Android 10; K) ${chrome} Mobile Safari/537.36`),
+    ).toBe('Téléphone Android · Chrome');
+    expect(
+      guessDeviceName(
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
+      ),
+    ).toBe('Téléphone iPhone · Safari');
+    expect(guessDeviceName('inconnu')).toBe('Ordinateur');
+  });
+
+  it('l’ancien identifiant reste accepté sur un poste connu', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/auth/login')) {
+          bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return new Response(
+            JSON.stringify({ code: 'invalid_credentials', message: 'Identifiants invalides' }),
+            { status: 401 },
+          );
+        }
+        return new Response(JSON.stringify({ status: 'ok' }));
+      }),
+    );
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/^E-mail/), { target: { value: 'fatou.sarr' } });
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'Secret2026x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Identifiants invalides');
+    expect(bodies).toEqual([
+      { login: 'fatou.sarr', password: 'Secret2026x', deviceId: DEVICE.id, deviceSecret: 's' },
+    ]);
+  });
+
+  it('les codes d’un poste préparé à l’avance restent possibles', async () => {
     mockApi({});
     render(<App />);
-    fireEvent.click(screen.getByText(/J'ai reçu les codes/));
+    fireEvent.click(await screen.findByText(/J’ai reçu les codes/));
     expect(screen.getByText('Saisir les codes du poste')).toBeTruthy();
   });
 

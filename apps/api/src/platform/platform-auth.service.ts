@@ -54,6 +54,9 @@ interface AdminRow {
   status: string;
 }
 
+const lockedNow = (admin: AdminRow): boolean =>
+  admin.locked_until !== null && admin.locked_until.getTime() > Date.now();
+
 type Outcome<T> = { ok: true; value: T } | { ok: false; error: Error };
 
 const INVALID = () =>
@@ -116,7 +119,7 @@ export class PlatformAuthService {
           );
           return { ok: false as const, error };
         };
-        if (admin?.locked_until && admin.locked_until > new Date()) {
+        if (admin && lockedNow(admin)) {
           return fail('locked', new AccountLockedError('Compte verrouillé temporairement'));
         }
         if (!admin || !(await verifySecret(admin.password_hash, password))) {
@@ -235,7 +238,8 @@ export class PlatformAuthService {
   async verifyMfa(auth: PlatformAuthContext, code: string): Promise<{ expiresAt: string }> {
     const outcome = await this.db.withPlatform(
       async (client): Promise<Outcome<{ expiresAt: string }>> => {
-        const admin = (await this.byId(client, auth.adminId))!;
+        const admin = (await this.byId(client, auth.adminId, true))!;
+        if (lockedNow(admin)) return this.closeLocked(client, auth);
         if (!admin.mfa_secret_enc) {
           return { ok: false, error: new ValidationError('Générez d’abord le code QR') };
         }
@@ -276,7 +280,8 @@ export class PlatformAuthService {
     if (current === next) throw new ValidationError('Le nouveau mot de passe doit être différent');
     const hash = await hashSecret(next);
     const outcome = await this.db.withPlatform(async (client): Promise<Outcome<null>> => {
-      const admin = (await this.byId(client, auth.adminId))!;
+      const admin = (await this.byId(client, auth.adminId, true))!;
+      if (lockedNow(admin)) return this.closeLocked(client, auth);
       if (!(await verifySecret(admin.password_hash, current))) {
         await this.registerFailure(client, admin);
         return {
@@ -309,32 +314,41 @@ export class PlatformAuthService {
   }
 
   private async registerFailure(client: PoolClient, admin: AdminRow): Promise<void> {
-    const attempts = admin.failed_attempts + 1;
-    if (attempts >= MAX_FAILED_ATTEMPTS) {
-      await client.query(
-        'UPDATE platform_admins SET failed_attempts = 0, locked_until = $2 WHERE id = $1',
-        [admin.id, new Date(Date.now() + LOCK_DURATION_MS)],
-      );
-    } else {
-      await client.query('UPDATE platform_admins SET failed_attempts = $2 WHERE id = $1', [
-        admin.id,
-        attempts,
-      ]);
-    }
+    // Incrément fait par la base : des essais envoyés en parallèle comptent tous.
+    await client.query(
+      `UPDATE platform_admins SET
+         locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN $3 ELSE locked_until END,
+         failed_attempts = CASE WHEN failed_attempts + 1 >= $2 THEN 0 ELSE failed_attempts + 1 END
+       WHERE id = $1`,
+      [admin.id, MAX_FAILED_ATTEMPTS, new Date(Date.now() + LOCK_DURATION_MS)],
+    );
+  }
+
+  /** Compte verrouillé pendant une session : la session est fermée, aucun autre essai possible. */
+  private async closeLocked(
+    client: PoolClient,
+    auth: PlatformAuthContext,
+  ): Promise<{ ok: false; error: Error }> {
+    await client.query('UPDATE platform_sessions SET revoked_at = now() WHERE id = $1', [
+      auth.sessionId,
+    ]);
+    await this.audit(client, auth.adminId, 'session.locked', null, {}, auth.ip);
+    return { ok: false, error: new AccountLockedError('Compte verrouillé temporairement') };
   }
 
   private async byEmail(client: PoolClient, email: string): Promise<AdminRow | null> {
     const { rows } = await client.query<AdminRow>(
-      'SELECT * FROM platform_admins WHERE email = $1',
+      'SELECT * FROM platform_admins WHERE email = $1 FOR UPDATE',
       [email.trim().toLowerCase()],
     );
     return rows[0] ?? null;
   }
 
-  private async byId(client: PoolClient, id: string): Promise<AdminRow | null> {
-    const { rows } = await client.query<AdminRow>('SELECT * FROM platform_admins WHERE id = $1', [
-      id,
-    ]);
+  private async byId(client: PoolClient, id: string, lock = false): Promise<AdminRow | null> {
+    const { rows } = await client.query<AdminRow>(
+      `SELECT * FROM platform_admins WHERE id = $1 ${lock ? 'FOR UPDATE' : ''}`,
+      [id],
+    );
     return rows[0] ?? null;
   }
 }

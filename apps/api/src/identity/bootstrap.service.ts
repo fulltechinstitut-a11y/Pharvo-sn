@@ -1,11 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { RolesService } from '../access/roles.service';
 import { randomToken } from '../common/crypto';
 import { DatabaseService } from '../database/database.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { DevicesService } from './devices.service';
 import { UsersService } from './users.service';
+
+export interface BootstrapInput {
+  pharmacyName: string;
+  ownerFullName: string;
+  ownerLogin: string;
+  deviceName?: string;
+  /** Titulaire venu par un lien d'activation : son mot de passe et son adresse prouvée. */
+  verified?: { firstName: string; lastName: string; email: string; password: string };
+}
 
 export interface BootstrapResult {
   tenantId: string;
@@ -28,25 +38,29 @@ export class BootstrapService {
     private readonly roles: RolesService,
   ) {}
 
-  async bootstrap(input: {
-    pharmacyName: string;
-    ownerFullName: string;
-    ownerLogin: string;
-    deviceName?: string;
-  }): Promise<BootstrapResult> {
-    const tenant = await this.tenants.create(input.pharmacyName);
+  bootstrap(input: BootstrapInput): Promise<BootstrapResult> {
+    return this.db.withPlatform((client) => this.bootstrapWith(client, input));
+  }
+
+  /**
+   * Même amorçage dans la transaction de plateforme de l'appelant : l'officine n'existe jamais à
+   * moitié (sans titulaire, sans abonnement…).
+   */
+  async bootstrapWith(platform: PoolClient, input: BootstrapInput): Promise<BootstrapResult> {
+    const tenant = await this.tenants.createWith(platform, input.pharmacyName);
     const actor = { tenantId: tenant.id, userId: randomUUID(), deviceId: randomUUID() };
     const temporaryPassword = `${randomToken(12)}A7`;
 
-    return this.db.withTenant(tenant.id, async (client) => {
+    return this.db.asTenant(platform, tenant.id, async (client) => {
       const owner = await this.users.createWith(
         actor,
         {
           id: actor.userId,
           fullName: input.ownerFullName,
           login: input.ownerLogin,
-          password: temporaryPassword,
+          password: input.verified?.password ?? temporaryPassword,
           isOwner: true,
+          verified: input.verified,
         },
         client,
       );
@@ -65,7 +79,11 @@ export class BootstrapService {
       );
       return {
         tenantId: tenant.id,
-        owner: { id: owner.id, login: owner.login, temporaryPassword },
+        owner: {
+          id: owner.id,
+          login: owner.login,
+          temporaryPassword: input.verified ? '' : temporaryPassword,
+        },
         device: { id: device.id, secret },
       };
     });

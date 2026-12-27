@@ -24,6 +24,34 @@ export class ForbiddenError extends AppError {
   readonly code = 'forbidden';
 }
 
+/** Mot de passe choisi par quelqu'un d'autre : à remplacer avant tout autre accès (ADR-0032). */
+export class PasswordChangeRequiredError extends AppError {
+  readonly status = 403;
+  readonly code = 'password_change_required';
+}
+
+/** Bon mot de passe, mais appareil inconnu : code à 6 chiffres demandé (ADR-0032). */
+export class NewDeviceError extends AppError {
+  readonly status = 403;
+  readonly code: string;
+  constructor(message: string, code = 'new_device') {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** Lien reçu par e-mail déjà utilisé, expiré ou inconnu. */
+export class LinkInvalidError extends AppError {
+  readonly status = 410;
+  readonly code = 'link_invalid';
+}
+
+/** Service d'envoi d'e-mails absent ou en panne : rien n'a été fait. */
+export class EmailUnavailableError extends AppError {
+  readonly status = 503;
+  readonly code = 'email_unavailable';
+}
+
 export class NotFoundError extends AppError {
   readonly status = 404;
   readonly code = 'not_found';

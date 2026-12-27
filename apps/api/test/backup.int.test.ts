@@ -25,6 +25,7 @@ import { pgConfigFromEnv } from '../src/database/pg-config';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { currentTotp } from '../src/identity/secrets';
 import { JournalService } from '../src/journal/journal.service';
+import { acceptGivenPasswords } from './helpers';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -124,6 +125,7 @@ describe.skipIf(!hasDb)('sauvegarde et restauration d’une officine (PostgreSQL
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    acceptGivenPasswords(app);
     await app.getHttpAdapter().getInstance().ready();
     pg = new Client(pgConfigFromEnv()!);
     await pg.connect();

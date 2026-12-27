@@ -152,6 +152,7 @@ export class OfflineIssuesService {
       isOwner: issue.user_is_owner,
       mfaVerified: true,
       mfaEnrolled: issue.user_mfa,
+      passwordChangeRequired: false,
     };
     let adjustmentOperationId: string | null = null;
     const day = new Intl.DateTimeFormat('fr-FR', {

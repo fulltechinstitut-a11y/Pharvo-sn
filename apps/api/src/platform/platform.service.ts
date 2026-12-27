@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import type { PoolClient } from 'pg';
 import {
+  SIGNUP_ACTIONS,
+  SIGNUP_STATUS_LABELS,
+  signupActionAllowed,
   subscriptionAccess,
   TRIAL_DAYS,
+  type SignupAction,
   type AccessReason,
   type PlanKey,
   type SignupInput,
@@ -12,7 +17,8 @@ import {
 import { ConflictError, NotFoundError, ValidationError } from '../common/errors';
 import { DatabaseService } from '../database/database.service';
 import type { RequestMeta } from '../identity/auth.types';
-import { BootstrapService } from '../identity/bootstrap.service';
+import { TokensService } from '../identity/tokens.service';
+import { backofficeLink, MailService } from '../mail/mail.service';
 import { PlatformAuthService, type PlatformAuthContext } from './platform-auth.service';
 
 /** Demandes publiques acceptées par adresse IP et par heure (anti-abus simple). */
@@ -27,7 +33,7 @@ export interface SignupView {
   ownerFullName: string;
   email: string;
   phone: string;
-  ownerLogin: string;
+  licenseNumber: string | null;
   plan: PlanKey;
   message: string | null;
   status: SignupStatus;
@@ -35,6 +41,7 @@ export interface SignupView {
   decidedAt: string | null;
   decidedByName: string | null;
   decisionReason: string | null;
+  activatedAt: string | null;
   tenantId: string | null;
 }
 
@@ -55,16 +62,6 @@ export interface TenantAdminView {
   } | null;
 }
 
-/** Identifiants remis au titulaire après validation : affichés une seule fois. */
-export interface ApprovalResult {
-  tenantId: string;
-  ownerLogin: string;
-  temporaryPassword: string;
-  deviceId: string;
-  deviceSecret: string;
-  trialEndsAt: string;
-}
-
 /**
  * Inscription en ligne (demande publique), validation par l'équipe PHARVO, abonnements
  * (ADR-0010). Chaque décision est écrite au journal de la plateforme.
@@ -74,13 +71,14 @@ export class PlatformService {
   constructor(
     private readonly db: DatabaseService,
     private readonly auth: PlatformAuthService,
-    private readonly bootstrap: BootstrapService,
+    private readonly tokens: TokensService,
+    private readonly mail: MailService,
   ) {}
 
   async submitSignup(input: SignupInput, meta: RequestMeta): Promise<{ id: string }> {
     // Champ piège rempli : réponse identique, rien n'est enregistré.
     if (input.website) return { id: '00000000-0000-4000-8000-000000000000' };
-    return this.db.withPlatform(async (client) => {
+    const created = await this.db.withPlatform(async (client) => {
       if (meta.ip) {
         const { rows } = await client.query<{ n: string }>(
           `SELECT count(*) AS n FROM signup_requests
@@ -92,7 +90,9 @@ export class PlatformService {
         }
       }
       const pending = await client.query(
-        `SELECT 1 FROM signup_requests WHERE email = $1 AND status = 'pending'`,
+        `SELECT 1 FROM signup_requests WHERE email = $1
+           AND (status IN ('pending', 'in_review', 'info_requested')
+                OR (status = 'approved' AND activated_at IS NULL))`,
         [input.email],
       );
       if (pending.rowCount) {
@@ -102,7 +102,7 @@ export class PlatformService {
       }
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO signup_requests (pharmacy_name, city, address, owner_full_name, email, phone,
-           owner_login, plan, message, ip)
+           license_number, plan, message, ip)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
         [
           input.pharmacyName,
@@ -111,7 +111,7 @@ export class PlatformService {
           input.ownerFullName,
           input.email,
           input.phone,
-          input.ownerLogin,
+          input.licenseNumber,
           input.plan,
           input.message,
           meta.ip,
@@ -130,6 +130,16 @@ export class PlatformService {
       );
       return { id: rows[0]!.id };
     });
+    // Aucun texte saisi par le demandeur : ce message part vers une adresse non vérifiée.
+    await this.mail.send({
+      to: input.email,
+      subject: 'Votre demande d’inscription à PHARVO est bien reçue',
+      lines: [
+        'Nous avons bien reçu votre demande. L’équipe PHARVO vérifie votre officine, puis vous envoie un lien pour créer votre compte.',
+        'Si vous n’êtes pas à l’origine de cette demande, ignorez ce message.',
+      ],
+    });
+    return created;
   }
 
   async listSignups(status?: SignupStatus): Promise<SignupView[]> {
@@ -142,7 +152,7 @@ export class PlatformService {
         owner_full_name: string;
         email: string;
         phone: string;
-        owner_login: string;
+        license_number: string | null;
         plan: PlanKey;
         message: string | null;
         status: SignupStatus;
@@ -150,12 +160,13 @@ export class PlatformService {
         decided_at: Date | null;
         decided_by_name: string | null;
         decision_reason: string | null;
+        activated_at: Date | null;
         tenant_id: string | null;
       }>(
         `SELECT r.*, a.full_name AS decided_by_name
          FROM signup_requests r LEFT JOIN platform_admins a ON a.id = r.decided_by
          ${status ? 'WHERE r.status = $1' : ''}
-         ORDER BY (r.status = 'pending') DESC, r.created_at DESC
+         ORDER BY (r.status IN ('pending', 'in_review', 'info_requested')) DESC, r.created_at DESC
          LIMIT 300`,
         status ? [status] : [],
       );
@@ -167,115 +178,177 @@ export class PlatformService {
         ownerFullName: r.owner_full_name,
         email: r.email,
         phone: r.phone,
-        ownerLogin: r.owner_login,
+        licenseNumber: r.license_number,
         plan: r.plan,
         message: r.message,
-        // Une demande « réservée » par une validation en cours reste affichée en attente.
         status: r.status,
         createdAt: r.created_at.toISOString(),
-        decidedAt: r.status === 'pending' ? null : (r.decided_at?.toISOString() ?? null),
-        decidedByName: r.status === 'pending' ? null : r.decided_by_name,
+        decidedAt: r.decided_at?.toISOString() ?? null,
+        decidedByName: r.decided_by_name,
         decisionReason: r.decision_reason,
+        activatedAt: r.activated_at?.toISOString() ?? null,
         tenantId: r.tenant_id,
       }));
     });
   }
 
+  /** Lit une demande sous verrou et refuse une décision qui n'a plus lieu d'être. */
+  private async lockSignup(client: PoolClient, id: string, action: SignupAction) {
+    const { rows } = await client.query<{ status: SignupStatus; email: string }>(
+      'SELECT status, email FROM signup_requests WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const request = rows[0];
+    if (!request) throw new NotFoundError('Demande introuvable');
+    if (!signupActionAllowed(action, request.status)) {
+      throw new ConflictError(
+        `Décision impossible : la demande est au statut « ${SIGNUP_STATUS_LABELS[request.status]} »`,
+      );
+    }
+    return request;
+  }
+
   /**
-   * Valide une demande : crée l'officine, le compte titulaire, le premier poste et l'essai.
-   * La demande est d'abord réservée (deux validations simultanées ne créent pas deux officines).
+   * Prise en charge, demande d'informations ou refus. Le demandeur est prévenu par e-mail quand un
+   * motif lui est destiné ; `emailSent` dit à l'administrateur s'il doit l'appeler.
    */
-  async approve(
+  async decide(
     admin: PlatformAuthContext,
     id: string,
-    ownerLogin: string | undefined,
-  ): Promise<ApprovalResult> {
-    const request = await this.db.withPlatform(async (client) => {
-      const { rows } = await client.query<{
-        pharmacy_name: string;
-        owner_full_name: string;
-        owner_login: string;
-        plan: PlanKey;
-      }>(
-        `UPDATE signup_requests SET decided_at = now(), decided_by = $2
-         WHERE id = $1 AND status = 'pending' AND decided_at IS NULL
-         RETURNING pharmacy_name, owner_full_name, owner_login, plan`,
-        [id, admin.adminId],
-      );
-      return rows[0] ?? null;
-    });
-    if (!request)
-      throw new ConflictError('Demande introuvable, déjà traitée ou en cours de validation');
-
-    let created;
-    try {
-      created = await this.bootstrap.bootstrap({
-        pharmacyName: request.pharmacy_name,
-        ownerFullName: request.owner_full_name,
-        ownerLogin: ownerLogin ?? request.owner_login,
-      });
-    } catch (err) {
-      await this.db.withPlatform((client) =>
-        client.query(
-          `UPDATE signup_requests SET decided_at = NULL, decided_by = NULL
-           WHERE id = $1 AND status = 'pending'`,
-          [id],
-        ),
-      );
-      throw err;
-    }
-
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * DAY_MS);
-    await this.db.withPlatform(async (client) => {
+    action: 'review' | 'request_info' | 'reject',
+    reason: string | null,
+  ): Promise<{ emailSent: boolean }> {
+    const to = SIGNUP_ACTIONS[action].to;
+    const email = await this.db.withPlatform(async (client) => {
+      const request = await this.lockSignup(client, id, action);
+      const final = action === 'reject';
       await client.query(
-        `UPDATE signup_requests SET status = 'approved', tenant_id = $2, decided_at = now(),
-           owner_login = $3
+        `UPDATE signup_requests SET status = $2, decision_reason = $3, decided_at = $4,
+           decided_by = $5
          WHERE id = $1`,
-        [id, created.tenantId, created.owner.login],
+        [id, to, reason, final ? new Date(Date.now()) : null, final ? admin.adminId : null],
       );
-      await client.query(
-        `INSERT INTO subscriptions (tenant_id, plan, status, trial_ends_at)
-         VALUES ($1, $2, 'trial', $3)`,
-        [created.tenantId, request.plan, trialEndsAt],
+      await this.auth.audit(
+        client,
+        admin.adminId,
+        `signup.${to}`,
+        id,
+        { from: request.status, ...(reason ? { reason } : {}) },
+        admin.ip,
       );
+      return request.email;
+    });
+    if (action === 'review') return { emailSent: false };
+    const emailSent = await this.mail.send(
+      action === 'reject'
+        ? {
+            to: email,
+            subject: 'Votre demande d’inscription à PHARVO',
+            lines: [
+              'Votre demande d’inscription n’a pas été acceptée.',
+              `Motif : ${reason}`,
+              'Si vous pensez qu’il s’agit d’une erreur, contactez l’équipe PHARVO.',
+            ],
+          }
+        : {
+            to: email,
+            subject: 'Votre inscription à PHARVO : informations à compléter',
+            lines: [
+              'Nous avons besoin d’une précision pour valider votre officine.',
+              `Information demandée : ${reason}`,
+              'Transmettez-la à l’équipe PHARVO : votre demande reprendra là où elle en est, sans nouvelle inscription.',
+            ],
+          },
+    );
+    return { emailSent };
+  }
+
+  /**
+   * Valide une demande : le responsable reçoit un lien pour créer son compte. L'officine, le
+   * titulaire et l'essai ne sont créés qu'à ce moment (ActivationService). Le lien n'est jamais
+   * montré à l'administrateur : seul le propriétaire de l'adresse peut activer.
+   */
+  async approve(admin: PlatformAuthContext, id: string): Promise<{ emailSent: boolean }> {
+    this.mail.assertConfigured();
+    const issued = await this.db.withPlatform(async (client) => {
+      const request = await this.lockSignup(client, id, 'approve');
+      const used = await client.query('SELECT 1 FROM users WHERE email = $1', [request.email]);
+      if (used.rowCount) {
+        throw new ConflictError('Cette adresse e-mail est déjà celle d’un compte PHARVO');
+      }
       await client.query(
-        `INSERT INTO subscription_events (tenant_id, admin_id, event, detail)
-         VALUES ($1, $2, 'trial.started', $3)`,
-        [
-          created.tenantId,
-          admin.adminId,
-          JSON.stringify({ plan: request.plan, trialEndsAt, signupId: id }),
-        ],
+        `UPDATE signup_requests SET status = 'approved', decided_at = $2, decided_by = $3,
+           decision_reason = NULL
+         WHERE id = $1`,
+        [id, new Date(Date.now()), admin.adminId],
       );
       await this.auth.audit(
         client,
         admin.adminId,
         'signup.approved',
         id,
-        { tenantId: created.tenantId },
+        { from: request.status },
         admin.ip,
       );
+      return this.issueActivation(client, id, request.email);
     });
-    return {
-      tenantId: created.tenantId,
-      ownerLogin: created.owner.login,
-      temporaryPassword: created.owner.temporaryPassword,
-      deviceId: created.device.id,
-      deviceSecret: created.device.secret,
-      trialEndsAt: trialEndsAt.toISOString(),
-    };
+    return { emailSent: await this.sendActivation(issued) };
   }
 
-  async reject(admin: PlatformAuthContext, id: string, reason: string): Promise<void> {
-    await this.db.withPlatform(async (client) => {
-      const res = await client.query(
-        `UPDATE signup_requests SET status = 'rejected', decided_at = now(), decided_by = $2,
-           decision_reason = $3
-         WHERE id = $1 AND status = 'pending' AND decided_at IS NULL`,
-        [id, admin.adminId, reason],
+  async resendActivation(admin: PlatformAuthContext, id: string): Promise<{ emailSent: boolean }> {
+    this.mail.assertConfigured();
+    const issued = await this.db.withPlatform(async (client) => {
+      const { rows } = await client.query<{ email: string }>(
+        `SELECT email FROM signup_requests
+         WHERE id = $1 AND status = 'approved' AND activated_at IS NULL FOR UPDATE`,
+        [id],
       );
-      if (!res.rowCount) throw new ConflictError('Demande introuvable ou déjà traitée');
-      await this.auth.audit(client, admin.adminId, 'signup.rejected', id, { reason }, admin.ip);
+      if (!rows[0]) throw new ConflictError('Cette demande n’est pas en attente d’activation');
+      await this.auth.audit(client, admin.adminId, 'signup.link_resent', id, {}, admin.ip);
+      return this.issueActivation(client, id, rows[0].email);
+    });
+    return { emailSent: await this.sendActivation(issued) };
+  }
+
+  private async issueActivation(client: PoolClient, signupId: string, email: string) {
+    const token = await this.tokens.issueWith(client, { purpose: 'activation', email, signupId });
+    return { email, token };
+  }
+
+  private sendActivation({ email, token }: { email: string; token: string }): Promise<boolean> {
+    return this.mail.send({
+      to: email,
+      subject: 'Votre officine est validée : activez votre compte PHARVO',
+      lines: [
+        'Bonne nouvelle : votre officine est validée.',
+        'Il vous reste une étape : choisir votre mot de passe. Vous vous connecterez ensuite avec cette adresse e-mail.',
+        `Le lien est valable 48 heures et ne sert qu’une fois. Votre essai gratuit de ${TRIAL_DAYS} jours commence à l’activation.`,
+      ],
+      action: { label: 'Activer mon compte', url: backofficeLink('activation', token) },
+    });
+  }
+
+  /** Toutes les décisions sur une demande, de la plus récente à la plus ancienne. */
+  async signupHistory(id: string) {
+    return this.db.withPlatform(async (client) => {
+      const { rows } = await client.query<{
+        event: string;
+        detail: { from?: SignupStatus; reason?: string };
+        created_at: Date;
+        admin_name: string | null;
+      }>(
+        `SELECT p.event, p.detail, p.created_at, a.full_name AS admin_name
+         FROM platform_audit p LEFT JOIN platform_admins a ON a.id = p.admin_id
+         WHERE p.target_id = $1 AND p.event LIKE 'signup.%'
+         ORDER BY p.id DESC LIMIT 100`,
+        [id],
+      );
+      return rows.map((r) => ({
+        event: r.event,
+        reason: r.detail.reason ?? null,
+        createdAt: r.created_at.toISOString(),
+        adminName: r.admin_name,
+      }));
     });
   }
 

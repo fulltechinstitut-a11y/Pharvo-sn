@@ -23,6 +23,8 @@ export interface Me {
   mfaVerified: boolean;
   /** Mot de passe donné par quelqu'un d'autre : à remplacer avant d'entrer (ADR-0017). */
   mustChangePassword?: boolean;
+  /** Adresse vérifiée ; null tant que la personne ne l'a pas ajoutée. */
+  email?: string | null;
 }
 
 export interface EffectivePermissions {
