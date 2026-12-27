@@ -14,6 +14,7 @@ import { RolesService } from '../access/roles.service';
 import { JournalModule } from '../journal/journal.module';
 import { TenantsModule } from '../tenants/tenants.module';
 import { AccessLogService } from './access-log.service';
+import { AccountService } from './account.service';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { BootstrapService } from './bootstrap.service';
@@ -22,14 +23,18 @@ import {
   AccessLogController,
   AuthController,
   DevicesController,
+  PasswordResetController,
   UsersController,
 } from './identity.controllers';
+import { TokensService } from './tokens.service';
+import { ThrottleService } from './throttle.service';
 import { UsersService } from './users.service';
 
 @Module({
   imports: [JournalModule, TenantsModule],
   controllers: [
     AuthController,
+    PasswordResetController,
     MyPermissionsController,
     UsersController,
     DevicesController,
@@ -43,6 +48,9 @@ import { UsersService } from './users.service';
   providers: [
     AccessLogService,
     AuthService,
+    ThrottleService,
+    TokensService,
+    AccountService,
     UsersService,
     DevicesService,
     BootstrapService,
@@ -53,6 +61,7 @@ import { UsersService } from './users.service';
   ],
   exports: [
     AuthService,
+    TokensService,
     UsersService,
     DevicesService,
     BootstrapService,

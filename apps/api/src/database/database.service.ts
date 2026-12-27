@@ -58,6 +58,26 @@ export class DatabaseService implements OnModuleDestroy {
     return this.transaction(fn);
   }
 
+  /**
+   * Dans une transaction de plateforme déjà ouverte, exécute `fn` avec les droits d'une officine
+   * (mêmes règles que `withTenant`), puis rend la main à la plateforme. Tout reste dans une seule
+   * transaction : si une étape échoue, rien n'est enregistré.
+   */
+  async asTenant<T>(
+    client: PoolClient,
+    tenantId: string,
+    fn: (client: PoolClient) => Promise<T>,
+  ): Promise<T> {
+    if (!UUID_RE.test(tenantId)) throw new Error(`Identifiant d'officine invalide : ${tenantId}`);
+    await client.query('SET LOCAL ROLE pharvo_app');
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    // En cas d'erreur, la transaction entière est annulée par l'appelant : rien à rétablir.
+    const result = await fn(client);
+    await client.query("SELECT set_config('app.tenant_id', '', true)");
+    await client.query('RESET ROLE');
+    return result;
+  }
+
   private async transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.requirePool().connect();
     try {

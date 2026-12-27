@@ -1,7 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { AboutPage, DevLinks } from './About';
+import { useContacts } from './contacts';
 import {
+  ABOUT_PATH,
   BACKOFFICE_URL,
-  CONTACT_EMAIL,
+  DEV_TEAM,
   FAQ,
   MODULES,
   NAV,
@@ -23,6 +26,10 @@ import {
   signupUrl,
 } from './Offer';
 import { HandoverPreview, JournalPreview, SessionPreview } from './Visuals';
+import { WhatsAppButton } from './WhatsAppButton';
+
+/** Page affichée : l'accueil (une seule page à sections) ou la page À propos. */
+export const isAboutPage = () => window.location.pathname.replace(/\/+$/, '') === ABOUT_PATH;
 
 const btnPrimary =
   'inline-flex items-center justify-center rounded-full bg-brand-800 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-900/20 transition hover:bg-brand-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500';
@@ -63,17 +70,22 @@ function SectionTitle({
 
 function Header() {
   const [open, setOpen] = useState(false);
+  const here = isAboutPage() ? ABOUT_PATH : null;
   return (
     <header className="sticky top-0 z-30 border-b border-brand-100/70 bg-white/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-6">
-        <a href="#top" className="flex items-center" aria-label="PHARVO, accueil">
+        <a href="/#top" className="flex items-center" aria-label="PHARVO, accueil">
           <img src="/logo.png" alt="PHARVO" className="h-12 w-auto" />
         </a>
         <nav aria-label="Navigation principale" className="hidden lg:block">
           <ul className="flex gap-7 text-sm font-medium text-slate-700">
             {NAV.map((n) => (
               <li key={n.href}>
-                <a href={n.href} className="hover:text-brand-700">
+                <a
+                  href={n.href}
+                  aria-current={n.href === here ? 'page' : undefined}
+                  className={`hover:text-brand-700 ${n.href === here ? 'text-brand-800 underline decoration-accent-500 decoration-2 underline-offset-8' : ''}`}
+                >
                   {n.label}
                 </a>
               </li>
@@ -84,7 +96,7 @@ function Header() {
           <a href={BACKOFFICE_URL} className="text-sm font-semibold text-brand-800 hover:underline">
             Se connecter
           </a>
-          <a href="#contact" className={btnPrimary}>
+          <a href="/#contact" className={btnPrimary}>
             Demander une démo
           </a>
         </div>
@@ -113,6 +125,7 @@ function Header() {
               <a
                 key={n.href}
                 href={n.href}
+                aria-current={n.href === here ? 'page' : undefined}
                 onClick={() => setOpen(false)}
                 className="rounded-lg px-3 py-2 font-medium text-slate-700 hover:bg-brand-50"
               >
@@ -122,7 +135,7 @@ function Header() {
             <a href={BACKOFFICE_URL} className="px-3 py-2 font-semibold text-brand-800">
               Se connecter
             </a>
-            <a href="#contact" onClick={() => setOpen(false)} className={`${btnPrimary} mt-2`}>
+            <a href="/#contact" onClick={() => setOpen(false)} className={`${btnPrimary} mt-2`}>
               Demander une démo
             </a>
           </Container>
@@ -369,6 +382,7 @@ const fieldClass =
 
 function Contact() {
   const [sent, setSent] = useState(false);
+  const CONTACT_EMAIL = useContacts().email;
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -465,7 +479,7 @@ function Contact() {
 
 function Footer() {
   return (
-    <footer className="border-t border-brand-100 py-12">
+    <footer className="border-t border-brand-100 pb-28 pt-12">
       <Container className="flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
         <div>
           <img src="/logo.png" alt="PHARVO" className="h-14 w-auto" />
@@ -483,7 +497,7 @@ function Footer() {
               </li>
             ))}
             <li>
-              <a href="#conditions" className="hover:text-brand-700">
+              <a href="/#conditions" className="hover:text-brand-700">
                 Conditions
               </a>
             </li>
@@ -496,11 +510,38 @@ function Footer() {
         </nav>
         <p className="text-sm text-slate-500">© {new Date().getFullYear()} PHARVO</p>
       </Container>
+      <Container className="mt-10">
+        <div className="flex flex-col gap-4 border-t border-brand-100 pt-8 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-brand-800">
+              Développement &amp; partenaires
+            </h2>
+            <p className="mt-1 text-sm text-slate-500">Conçu et développé avec {DEV_TEAM.name}.</p>
+          </div>
+          <nav aria-label="Développement et partenaires">
+            <DevLinks dark />
+          </nav>
+        </div>
+      </Container>
     </footer>
   );
 }
 
+/** À l'arrivée sur /#section (depuis la page À propos), défile jusqu'à la section. */
+function useInitialAnchor() {
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id || id.startsWith('/')) return;
+    window.requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView?.());
+  }, []);
+}
+
 export function App() {
+  const about = isAboutPage();
+  useInitialAnchor();
+  useEffect(() => {
+    if (about) document.title = 'À propos — PHARVO, logiciel de gestion d’officine au Sénégal';
+  }, [about]);
   return (
     <>
       <a
@@ -511,21 +552,30 @@ export function App() {
       </a>
       <Header />
       <main id="main" className="font-sans text-slate-900">
-        <Hero />
-        <Modules />
-        <Stats />
-        <Pillars />
-        <Security />
-        <Pricing />
-        <Comparison />
-        <Services />
-        <Support />
-        <Pioneers />
-        <Faq />
-        <Contact />
-        <Legal />
+        {about ? <AboutPage /> : <Home />}
       </main>
       <Footer />
+      <WhatsAppButton />
+    </>
+  );
+}
+
+function Home() {
+  return (
+    <>
+      <Hero />
+      <Modules />
+      <Stats />
+      <Pillars />
+      <Security />
+      <Pricing />
+      <Comparison />
+      <Services />
+      <Support />
+      <Pioneers />
+      <Faq />
+      <Contact />
+      <Legal />
     </>
   );
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { signupInputSchema, subscriptionAccess } from './platform';
+import {
+  activationSchema,
+  loginFromName,
+  signupActionAllowed,
+  signupInputSchema,
+  subscriptionAccess,
+} from './platform';
 
 describe('abonnements', () => {
   const now = new Date('2026-12-09T12:00:00Z');
@@ -43,20 +49,48 @@ describe('demande d’inscription', () => {
     ownerFullName: 'Awa Diop',
     email: ' Awa.Diop@Exemple.SN ',
     phone: '+221 77 000 00 00',
-    ownerLogin: 'Awa.Diop',
-    plan: 'dispensation',
+    address: 'Rue 1',
+    licenseNumber: 'AUT-1',
   };
 
-  it('normalise l’e-mail et l’identifiant', () => {
+  it('normalise l’e-mail et propose un forfait par défaut', () => {
     const r = signupInputSchema.parse(base);
     expect(r.email).toBe('awa.diop@exemple.sn');
-    expect(r.ownerLogin).toBe('awa.diop');
-    expect(r.address).toBeNull();
+    expect(r.plan).toBe('dispensation');
   });
 
-  it('refuse un e-mail, un téléphone ou un identifiant invalides', () => {
+  it('refuse un e-mail, un téléphone, une adresse ou une autorisation manquants', () => {
     expect(signupInputSchema.safeParse({ ...base, email: 'awa' }).success).toBe(false);
     expect(signupInputSchema.safeParse({ ...base, phone: 'abc' }).success).toBe(false);
-    expect(signupInputSchema.safeParse({ ...base, ownerLogin: 'a b' }).success).toBe(false);
+    expect(signupInputSchema.safeParse({ ...base, address: '' }).success).toBe(false);
+    expect(signupInputSchema.safeParse({ ...base, licenseNumber: ' ' }).success).toBe(false);
+  });
+
+  it('n’autorise une décision que depuis un statut encore ouvert', () => {
+    expect(signupActionAllowed('approve', 'info_requested')).toBe(true);
+    expect(signupActionAllowed('review', 'in_review')).toBe(false);
+    for (const a of ['review', 'request_info', 'approve', 'reject'] as const) {
+      expect(signupActionAllowed(a, 'approved')).toBe(false);
+      expect(signupActionAllowed(a, 'rejected')).toBe(false);
+    }
+  });
+
+  it('tire du nom un identifiant de caisse toujours valide', () => {
+    expect(loginFromName('Aïssatou  Ndiaye-Fall')).toBe('aissatou.ndiaye.fall');
+    for (const name of ['Li', '李', 'x'.repeat(39) + ' yz', 'Awa Diop']) {
+      expect(loginFromName(name)).toMatch(/^[a-z0-9][a-z0-9._-]{2,39}$/);
+    }
+  });
+
+  it('activation : refuse tout champ qui désignerait une officine', () => {
+    const ok = {
+      token: 'x'.repeat(43),
+      firstName: 'Awa',
+      lastName: 'Diop',
+      password: 'Officine-2026',
+      deviceName: 'Ordinateur',
+    };
+    expect(activationSchema.safeParse(ok).success).toBe(true);
+    expect(activationSchema.safeParse({ ...ok, tenantId: 't' }).success).toBe(false);
   });
 });

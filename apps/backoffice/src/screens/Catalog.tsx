@@ -2,12 +2,13 @@ import {
   dakarToday,
   MANUAL_MOVEMENT_TYPES,
   MOVEMENT_RULES,
+  positionLabel,
   type MovementType,
 } from '@pharvo/domain';
 import { useEffect, useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
-import type { Family, Lot, Product, ProductDetail, ProductHistoryEntry } from '../types';
+import type { Aisle, Family, Lot, Product, ProductDetail, ProductHistoryEntry } from '../types';
 import {
   Badge,
   Button,
@@ -53,6 +54,7 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [familyId, setFamilyId] = useState('');
+  const [aisleId, setAisleId] = useState('');
   const [alert, setAlert] = useState<Alert>('');
   const [archived, setArchived] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -65,9 +67,11 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
   }, [search]);
 
   const families = useResource(() => get<Family[]>('/catalog/families'));
+  const aisles = useResource(() => get<Aisle[]>('/catalog/aisles'));
   const params = new URLSearchParams();
   if (q) params.set('q', q);
   if (familyId) params.set('familyId', familyId);
+  if (aisleId) params.set('aisleId', aisleId);
   if (alert) params.set('alert', alert);
   params.set('status', archived ? 'archived' : 'active');
   const query = params.toString();
@@ -90,7 +94,7 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
       />
 
       <Card className="mb-4 space-y-3 p-3 sm:p-4">
-        <div className="grid gap-3 sm:grid-cols-[1fr_14rem]">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_13rem_13rem]">
           <input
             type="search"
             className={inputClass}
@@ -113,6 +117,21 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
                   {f.name}
                 </option>
               ))}
+          </select>
+          <select
+            className={inputClass}
+            aria-label="Rayon"
+            value={aisleId}
+            onChange={(e) => setAisleId(e.target.value)}
+          >
+            <option value="">Tous les rayons</option>
+            <option value="none">Sans rayon</option>
+            {(aisles.data ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+                {a.status === 'archived' ? ' (désactivé)' : ''}
+              </option>
+            ))}
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -160,7 +179,9 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
               <div className="min-w-0">
                 <div className="truncate font-medium">{p.name}</div>
                 <div className="truncate text-xs text-slate-500">
-                  {[p.presentation, p.familyName].filter(Boolean).join(' · ') || '—'}
+                  {[p.presentation, p.familyName, p.aisleName ?? p.location]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
                 </div>
               </div>
               <div className="shrink-0 text-right text-sm font-medium">
@@ -179,7 +200,15 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
 
       <Card className="hidden md:block">
         <Table
-          head={['Produit', 'Famille', 'Prix', 'Stock vendable', 'Péremption la plus proche', '']}
+          head={[
+            'Produit',
+            'Famille',
+            'Rayon',
+            'Prix',
+            'Stock vendable',
+            'Péremption la plus proche',
+            '',
+          ]}
           empty={products.data ? 'Aucun produit' : 'Chargement…'}
         >
           {list.map((p) => (
@@ -196,6 +225,14 @@ function ProductList({ onOpen }: { onOpen: (id: string) => void }) {
                 </div>
               </td>
               <td className="px-4 py-3 text-slate-600">{p.familyName ?? '—'}</td>
+              <td className="px-4 py-3 text-slate-600">
+                <div>{p.aisleName ?? p.location ?? '—'}</div>
+                {p.aisleId && (p.shelf || p.shelfLevel || p.slot) && (
+                  <div className="text-xs text-slate-400">
+                    {[p.shelf, p.shelfLevel, p.slot].filter(Boolean).join(' / ')}
+                  </div>
+                )}
+              </td>
               <td className="whitespace-nowrap px-4 py-3">{formatXof(p.salePriceXof)}</td>
               <td className="px-4 py-3">
                 <span className="font-medium">{p.stock.usable}</span>
@@ -383,6 +420,11 @@ function ProductFormModal({
   const [name, setName] = useState(product?.name ?? '');
   const [presentation, setPresentation] = useState(product?.presentation ?? '');
   const [location, setLocation] = useState(product?.location ?? '');
+  const aisles = useResource(() => get<Aisle[]>('/catalog/aisles'), []);
+  const [aisleId, setAisleId] = useState(product?.aisleId ?? '');
+  const [shelf, setShelf] = useState(product?.shelf ?? '');
+  const [shelfLevel, setShelfLevel] = useState(product?.shelfLevel ?? '');
+  const [slot, setSlot] = useState(product?.slot ?? '');
   const knownLocations = useResource(
     () => get<{ location: string; products: number }[]>('/inventories/locations'),
     [],
@@ -414,7 +456,12 @@ function ProductFormModal({
     const body = {
       name: name.trim(),
       presentation: presentation.trim() || null,
-      location: location.trim() || null,
+      // Avec un rayon, l'API en recopie le nom comme emplacement (zone d'inventaire).
+      location: aisleId ? null : location.trim() || null,
+      aisleId: aisleId || null,
+      shelf: aisleId ? shelf.trim() || null : null,
+      shelfLevel: aisleId ? shelfLevel.trim() || null : null,
+      slot: aisleId ? slot.trim() || null : null,
       familyId: familyId || null,
       salePriceXof: priceXof,
       minStock: Number(minStock) || 0,
@@ -454,21 +501,84 @@ function ProductFormModal({
             onChange={(e) => setPresentation(e.target.value)}
           />
         </Field>
-        <Field label="Emplacement" hint="Rayon, réserve… : sert de zone d’inventaire.">
-          <input
+        <Field
+          label="Rayon"
+          hint={
+            aisleId
+              ? 'Le rayon sert de zone d’inventaire. Changer de rayon ne modifie pas le stock.'
+              : 'Facultatif. Gérez la liste dans le menu « Rayons ».'
+          }
+        >
+          <select
             className={inputClass}
-            value={location}
-            list="product-locations"
-            onChange={(e) => setLocation(e.target.value)}
-          />
-          <datalist id="product-locations">
-            {(knownLocations.data ?? [])
-              .filter((l) => l.location)
-              .map((l) => (
-                <option key={l.location} value={l.location} />
+            value={aisleId}
+            onChange={(e) => setAisleId(e.target.value)}
+          >
+            <option value="">Sans rayon</option>
+            {(aisles.data ?? [])
+              .filter((a) => a.status === 'active' || a.id === aisleId)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.status === 'archived' ? ' (désactivé)' : ''}
+                </option>
               ))}
-          </datalist>
+          </select>
         </Field>
+        {!aisleId && (
+          <Field
+            label="Emplacement"
+            hint="Sans rayon : réserve, comptoir… Sert de zone d’inventaire."
+          >
+            <input
+              className={inputClass}
+              value={location}
+              list="product-locations"
+              onChange={(e) => setLocation(e.target.value)}
+            />
+            <datalist id="product-locations">
+              {(knownLocations.data ?? [])
+                .filter((l) => l.location)
+                .map((l) => (
+                  <option key={l.location} value={l.location} />
+                ))}
+            </datalist>
+          </Field>
+        )}
+        {aisleId && (
+          <fieldset className="grid grid-cols-3 gap-2 sm:col-span-2">
+            <legend className="mb-1 text-sm font-medium text-slate-700">
+              Position dans le rayon (facultatif)
+            </legend>
+            <Field label="Étagère">
+              <input
+                className={inputClass}
+                maxLength={20}
+                placeholder="E02"
+                value={shelf}
+                onChange={(e) => setShelf(e.target.value)}
+              />
+            </Field>
+            <Field label="Niveau">
+              <input
+                className={inputClass}
+                maxLength={20}
+                placeholder="N03"
+                value={shelfLevel}
+                onChange={(e) => setShelfLevel(e.target.value)}
+              />
+            </Field>
+            <Field label="Emplacement">
+              <input
+                className={inputClass}
+                maxLength={20}
+                placeholder="P05"
+                value={slot}
+                onChange={(e) => setSlot(e.target.value)}
+              />
+            </Field>
+          </fieldset>
+        )}
         <Field label="Famille">
           <select
             className={inputClass}
@@ -633,7 +743,8 @@ function ProductScreen({ id, onBack }: { id: string; onBack: () => void }) {
           <PageHeader
             title={p.name}
             subtitle={
-              [p.presentation, p.familyName, p.location].filter(Boolean).join(' · ') || undefined
+              [p.presentation, p.familyName, positionLabel(p)].filter(Boolean).join(' · ') ||
+              undefined
             }
             actions={
               active && (
@@ -1111,6 +1222,10 @@ const FIELD_LABELS: Record<string, string> = {
   name: 'nom',
   presentation: 'présentation',
   location: 'emplacement',
+  aisleId: 'rayon',
+  shelf: 'étagère',
+  shelfLevel: 'niveau',
+  slot: 'emplacement dans le rayon',
   familyId: 'famille',
   salePriceXof: 'prix',
   minStock: 'stock minimum',

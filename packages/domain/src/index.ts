@@ -22,3 +22,5 @@ export * from './dashboard';
 export * from './investigation';
 export * from './exports';
 export * from './inventory';
+export * from './aisles';
+export * from './public-contacts';

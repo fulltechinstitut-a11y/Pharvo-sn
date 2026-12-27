@@ -3,6 +3,7 @@
  * Ignorés si DATABASE_URL n'est pas défini ; toujours exécutés en CI.
  */
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import { AccessLogService } from '../src/identity/access-log.service';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { currentTotp } from '../src/identity/secrets';
 import { JournalService } from '../src/journal/journal.service';
+import { acceptGivenPasswords } from './helpers';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -43,12 +45,14 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
     url: string,
     body?: unknown,
     token?: string,
+    ip = '127.0.0.1',
   ): Promise<Res> {
     const res = await app.inject({
       method,
       url: `/api${url}`,
       payload: body === undefined ? undefined : (body as Record<string, unknown>),
       headers: token ? { authorization: `Bearer ${token}` } : {},
+      remoteAddress: ip,
     });
     return { status: res.statusCode, body: res.body ? (res.json() as Res['body']) : {} };
   }
@@ -80,6 +84,7 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    acceptGivenPasswords(app, ['ndeye.prov', 'neuve.prov']);
     await app.getHttpAdapter().getInstance().ready();
     journal = app.get(JournalService);
     accessLog = app.get(AccessLogService);
@@ -120,18 +125,24 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
       expect((await call('POST', '/auth/mfa/setup', undefined, token)).status).toBe(409);
     });
 
-    it('demande un code à chaque connexion et refuse un code rejoué', async () => {
+    it('redemande le code après 30 jours sur l’appareil et refuse un code rejoué', async () => {
+      // Code donné à l'instant sur cet appareil : le mot de passe suffit (ADR-0032).
+      const known = await login(a.device, 'awa.diop', a.owner.temporaryPassword);
+      expect(known.body.mfa).toBe('none');
+      expect((await call('GET', '/users', undefined, known.body.token as string)).status).toBe(200);
+
+      offset += 31 * 24 * 60 * 60 * 1000;
       const r = await login(a.device, 'awa.diop', a.owner.temporaryPassword);
       expect(r.body.mfa).toBe('required');
       const token = r.body.token as string;
+      const other = (await login(a.device, 'awa.diop', a.owner.temporaryPassword)).body
+        .token as string;
       expect((await call('GET', '/users', undefined, token)).body.code).toBe('mfa_required');
 
       const code = nextTotp(ownerSecret);
       expect((await call('POST', '/auth/mfa/verify', { code }, token)).status).toBe(204);
       expect((await call('GET', '/users', undefined, token)).status).toBe(200);
 
-      const other = (await login(a.device, 'awa.diop', a.owner.temporaryPassword)).body
-        .token as string;
       const replay = await call('POST', '/auth/mfa/verify', { code }, other);
       expect(replay.body.code).toBe('invalid_mfa_code');
       ownerToken = token;
@@ -385,6 +396,100 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
       const r = await login(a.device, 'inconnu', 'Nimporte2026');
       expect(r.status).toBe(401);
       expect(r.body.code).toBe('invalid_credentials');
+    });
+  });
+
+  describe('failles d’accès corrigées (ADR-0032)', () => {
+    const newOwner = (ownerLogin: string) =>
+      app.get(BootstrapService).bootstrap({
+        pharmacyName: `Pharmacie ${ownerLogin} (test)`,
+        ownerFullName: 'Titulaire Test',
+        ownerLogin,
+      });
+    const enroll = (b: BootstrapResult, body: Record<string, unknown>, ip?: string) =>
+      call(
+        'POST',
+        '/auth/enroll-device',
+        {
+          login: b.owner.login,
+          password: b.owner.temporaryPassword,
+          code: '000000',
+          deviceName: 'Appareil ajouté',
+          kind: 'backoffice',
+          ...body,
+        },
+        undefined,
+        ip,
+      );
+
+    it('ajout d’appareil : un compte verrouillé ne dit plus si le mot de passe est bon', async () => {
+      const b = await newOwner(`verrou.${randomUUID().slice(0, 8)}`);
+      const { secret } = await enrolledOwnerToken(b);
+      for (let i = 0; i < 5; i++) {
+        expect((await enroll(b, { password: `Mauvais-${i}-2026` })).status).toBe(401);
+      }
+      const wrong = await enroll(b, { password: 'Encore-Faux-2026' });
+      const right = await enroll(b, { code: nextTotp(secret) });
+      expect(right.status).toBe(423);
+      expect(wrong).toEqual(right);
+    });
+
+    it('ajout d’appareil : des échecs sur un identifiant partagé ne verrouillent aucune officine', async () => {
+      const shared = `partage.${randomUUID().slice(0, 8)}`;
+      const one = await newOwner(shared);
+      const two = await newOwner(shared);
+      const { secret } = await enrolledOwnerToken(one);
+      for (let i = 0; i < 5; i++) {
+        const r = await enroll(one, { password: `Mauvais-${i}-2026` }, '10.1.1.1');
+        expect(r.status).toBe(401);
+      }
+      // L'adresse à l'origine des essais est freinée, même avec le bon mot de passe…
+      expect((await enroll(one, { code: nextTotp(secret) }, '10.1.1.1')).status).toBe(423);
+      // … mais les deux titulaires se connectent, et l'un ajoute un appareil depuis chez lui.
+      expect((await login(one.device, shared, one.owner.temporaryPassword)).status).toBe(200);
+      expect((await login(two.device, shared, two.owner.temporaryPassword)).status).toBe(200);
+      expect((await enroll(one, { code: nextTotp(secret) }, '10.2.2.2')).status).toBe(200);
+    });
+
+    it('code à 6 chiffres : après 5 échecs, le bon code est refusé et la session fermée', async () => {
+      const b = await newOwner(`totp.${randomUUID().slice(0, 8)}`);
+      const { secret } = await enrolledOwnerToken(b);
+      const token = (await login(b.device, b.owner.login, b.owner.temporaryPassword)).body
+        .token as string;
+      for (let i = 0; i < 5; i++) {
+        expect((await call('POST', '/auth/mfa/verify', { code: 'abcdef' }, token)).status).toBe(
+          401,
+        );
+      }
+      const good = await call('POST', '/auth/mfa/verify', { code: nextTotp(secret) }, token);
+      expect(good.status).toBe(423);
+      expect((await call('GET', '/auth/me', undefined, token)).status).toBe(401);
+    });
+
+    it('des essais envoyés en parallèle ne dépassent pas la limite', async () => {
+      const b = await newOwner(`rafale.${randomUUID().slice(0, 8)}`);
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, i) => login(b.device, b.owner.login, `Rafale-${i}-2026`)),
+      );
+      const count = (status: number) => results.filter((r) => r.status === status).length;
+      expect(count(401)).toBe(5);
+      expect(count(423)).toBe(7);
+    });
+
+    it('mot de passe provisoire : le serveur refuse tout jusqu’à son remplacement', async () => {
+      const b = await newOwner('neuve.prov');
+      const { token } = await enrolledOwnerToken(b);
+      const refused = await call('GET', '/users', undefined, token);
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe('password_change_required');
+      const changed = await call(
+        'POST',
+        '/auth/password',
+        { currentPassword: b.owner.temporaryPassword, newPassword: 'Personnel2026' },
+        token,
+      );
+      expect(changed.status).toBe(204);
+      expect((await call('GET', '/users', undefined, token)).status).toBe(200);
     });
   });
 

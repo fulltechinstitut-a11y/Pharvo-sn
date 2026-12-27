@@ -1,59 +1,61 @@
-import { PLAN_KEYS, PLAN_LABELS, PLAN_SEATS, TRIAL_DAYS, type PlanKey } from '@pharvo/domain';
+import { PLAN_KEYS, PLAN_LABELS, TRIAL_DAYS, type PlanKey } from '@pharvo/domain';
 import { useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import { Button, ErrorBox, Field, inputClass } from '../ui';
-
-const PRICES: Record<PlanKey, string> = {
-  comptoir: '12 500 F / mois',
-  dispensation: '24 900 F / mois',
-  garde: '39 900 F / mois',
-  reseau: 'Sur devis',
-};
 
 interface Form {
   pharmacyName: string;
   city: string;
   address: string;
+  licenseNumber: string;
   ownerFullName: string;
   email: string;
   phone: string;
-  ownerLogin: string;
-  plan: PlanKey;
-  message: string;
   website: string;
 }
 
-/** Suggestion d'identifiant à partir du nom : « Awa Diop » → « awa.diop ». */
-export function suggestLogin(fullName: string): string {
-  return fullName
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '.')
-    .replace(/^\.+|\.+$/g, '')
-    .slice(0, 40);
+/**
+ * Inscription d'une officine (ADR-0032) : la demande est vérifiée par l'équipe PHARVO, puis le
+ * responsable crée son compte avec le lien reçu par e-mail. L'essai gratuit démarre à l'activation.
+ */
+const STEPS = ['Votre demande', 'Vérification par PHARVO', 'Création de votre mot de passe'];
+
+function Steps({ current }: { current: number }) {
+  return (
+    <ol className="grid gap-2 text-sm sm:grid-cols-3" aria-label="Étapes de l’inscription">
+      {STEPS.map((s, i) => (
+        <li
+          key={s}
+          aria-current={i === current ? 'step' : undefined}
+          className={`rounded-md px-3 py-2 ring-1 ${
+            i === current
+              ? 'bg-pharvo-50 font-medium text-pharvo-700 ring-pharvo-600'
+              : 'text-slate-500 ring-slate-200'
+          }`}
+        >
+          {i < current ? '✓' : `${i + 1}.`} {s}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
-/**
- * Inscription d'une officine (ADR-0010) : la demande est vérifiée par l'équipe PHARVO, qui
- * remet ensuite les accès au titulaire. L'essai gratuit démarre à la validation.
- */
 export function SignupPage() {
-  const initialPlan = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('forfait');
+  // Forfait choisi sur le site : repris tel quel, sans le redemander.
+  const [plan] = useState(() => {
+    const p = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('forfait');
+    return PLAN_KEYS.includes(p as PlanKey) ? (p as PlanKey) : null;
+  });
   const [form, setForm] = useState<Form>({
     pharmacyName: '',
     city: '',
     address: '',
+    licenseNumber: '',
     ownerFullName: '',
     email: '',
     phone: '',
-    ownerLogin: '',
-    plan: PLAN_KEYS.includes(initialPlan as PlanKey) ? (initialPlan as PlanKey) : 'dispensation',
-    message: '',
     website: '',
   });
-  const [loginTouched, setLoginTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -70,8 +72,7 @@ export function SignupPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           ...form,
-          address: form.address || null,
-          message: form.message || null,
+          ...(plan ? { plan } : {}),
         }),
       });
       if (!res.ok) {
@@ -105,13 +106,15 @@ export function SignupPage() {
 
         {sent ? (
           <div className="space-y-4 rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-8">
+            <Steps current={1} />
             <h1 className="text-xl font-semibold">Demande envoyée</h1>
             <p className="text-slate-700">
-              Merci. L’équipe PHARVO vérifie votre officine, puis vous contacte par téléphone ou par
-              e-mail pour vous remettre vos accès.
+              Merci. L’équipe PHARVO vérifie votre officine. Vous recevrez ensuite à l’adresse{' '}
+              <strong className="break-all">{form.email.trim()}</strong> un lien pour choisir votre
+              mot de passe. Pensez à regarder aussi dans les courriers indésirables.
             </p>
             <p className="text-slate-700">
-              Votre essai gratuit de {TRIAL_DAYS} jours démarre le jour où vos accès sont activés.
+              Votre essai gratuit de {TRIAL_DAYS} jours démarre quand vous activez votre compte.
             </p>
             <a className="text-pharvo-700 underline" href="https://pharvo-sn.vercel.app">
               Retour au site PHARVO
@@ -122,6 +125,7 @@ export function SignupPage() {
             onSubmit={(e) => void submit(e)}
             className="space-y-5 rounded-lg bg-white p-5 shadow-sm ring-1 ring-slate-200 sm:p-8"
           >
+            <Steps current={0} />
             <div>
               <h1 className="text-xl font-semibold sm:text-2xl">Inscrire mon officine</h1>
               <p className="mt-1 text-sm text-slate-600">
@@ -129,6 +133,12 @@ export function SignupPage() {
                 demande est vérifiée par l’équipe PHARVO avant l’ouverture de vos accès : aucun
                 paiement n’est demandé maintenant.
               </p>
+              {plan && (
+                <p className="mt-1 text-sm text-slate-600">
+                  Forfait choisi : <strong>{PLAN_LABELS[plan]}</strong>. Vous le confirmerez avant
+                  la fin de l’essai.
+                </p>
+              )}
             </div>
 
             <fieldset className="grid gap-4 sm:grid-cols-2">
@@ -154,20 +164,33 @@ export function SignupPage() {
                   onChange={(e) => set('city', e.target.value)}
                 />
               </Field>
-              <div className="sm:col-span-2">
-                <Field label="Adresse (facultatif)">
-                  <input
-                    className={inputClass}
-                    maxLength={200}
-                    value={form.address}
-                    onChange={(e) => set('address', e.target.value)}
-                  />
-                </Field>
-              </div>
+              <Field label="Adresse">
+                <input
+                  className={inputClass}
+                  required
+                  minLength={3}
+                  maxLength={200}
+                  value={form.address}
+                  onChange={(e) => set('address', e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Numéro d’autorisation"
+                hint="Autorisation d’exploiter l’officine. Elle sert à vérifier votre demande."
+              >
+                <input
+                  className={inputClass}
+                  required
+                  minLength={2}
+                  maxLength={60}
+                  value={form.licenseNumber}
+                  onChange={(e) => set('licenseNumber', e.target.value)}
+                />
+              </Field>
             </fieldset>
 
             <fieldset className="grid gap-4 sm:grid-cols-2">
-              <legend className="mb-2 font-medium">Le titulaire</legend>
+              <legend className="mb-2 font-medium">Le responsable</legend>
               <Field label="Nom complet">
                 <input
                   className={inputClass}
@@ -175,28 +198,11 @@ export function SignupPage() {
                   minLength={3}
                   maxLength={120}
                   value={form.ownerFullName}
-                  onChange={(e) => {
-                    set('ownerFullName', e.target.value);
-                    if (!loginTouched) set('ownerLogin', suggestLogin(e.target.value));
-                  }}
+                  autoComplete="name"
+                  onChange={(e) => set('ownerFullName', e.target.value)}
                 />
               </Field>
-              <Field
-                label="Identifiant de connexion souhaité"
-                hint="Lettres minuscules, chiffres, point ou tiret. Ex. awa.diop"
-              >
-                <input
-                  className={inputClass}
-                  required
-                  pattern="[a-z0-9][a-z0-9._\-]{2,39}"
-                  value={form.ownerLogin}
-                  onChange={(e) => {
-                    setLoginTouched(true);
-                    set('ownerLogin', e.target.value.toLowerCase());
-                  }}
-                />
-              </Field>
-              <Field label="E-mail">
+              <Field label="E-mail" hint="Il servira à activer votre compte puis à vous connecter.">
                 <input
                   type="email"
                   className={inputClass}
@@ -218,49 +224,6 @@ export function SignupPage() {
                 />
               </Field>
             </fieldset>
-
-            <fieldset>
-              <legend className="mb-2 font-medium">Forfait envisagé après l’essai</legend>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {PLAN_KEYS.map((p) => (
-                  <label
-                    key={p}
-                    className={`flex cursor-pointer items-start gap-3 rounded-md p-3 ring-1 ${
-                      form.plan === p ? 'bg-pharvo-50 ring-pharvo-600' : 'ring-slate-200'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="plan"
-                      className="mt-1"
-                      checked={form.plan === p}
-                      onChange={() => set('plan', p)}
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold">{PLAN_LABELS[p]}</span>
-                      <span className="block text-xs text-slate-600">
-                        {PRICES[p]}
-                        {PLAN_SEATS[p] ? ` · ${PLAN_SEATS[p]} postes simultanés` : ''}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-slate-500">
-                Pendant l’essai, toutes les fonctionnalités sont accessibles. Vous confirmerez votre
-                forfait avant la fin de l’essai.
-              </p>
-            </fieldset>
-
-            <Field label="Message (facultatif)">
-              <textarea
-                className={inputClass}
-                rows={3}
-                maxLength={1000}
-                value={form.message}
-                onChange={(e) => set('message', e.target.value)}
-              />
-            </Field>
 
             {/* Champ piège pour les robots : invisible pour les personnes. */}
             <div aria-hidden="true" className="absolute -left-[9999px]">

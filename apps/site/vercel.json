@@ -1,8 +1,23 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "feat/acces-simplifie": false
+    }
+  },
   "framework": "vite",
   "buildCommand": "cd ../.. && pnpm turbo run build --filter=@pharvo/site",
   "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/public/:path*",
+      "destination": "https://pharvo-api.vercel.app/api/public/:path*"
+    },
+    {
+      "source": "/a-propos",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

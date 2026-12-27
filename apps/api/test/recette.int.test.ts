@@ -17,6 +17,7 @@ import { DatabaseService } from '../src/database/database.service';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { currentTotp } from '../src/identity/secrets';
 import { JournalService } from '../src/journal/journal.service';
+import { acceptGivenPasswords } from './helpers';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 const POSTES = 10;
@@ -135,6 +136,7 @@ describe.skipIf(!hasDb)('recette MVP §18 (PostgreSQL)', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    acceptGivenPasswords(app);
     await app.getHttpAdapter().getInstance().ready();
     a = await app.get(BootstrapService).bootstrap({
       pharmacyName: 'Pharmacie de la Médina (recette S12)',

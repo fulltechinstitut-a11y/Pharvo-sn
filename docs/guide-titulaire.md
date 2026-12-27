@@ -6,14 +6,20 @@ caisses, stock, contrôles. Le poste de caisse sert à vendre ; le caissier a so
 
 ## 1. Premiers pas
 
-1. Première connexion avec l'identifiant et le mot de passe provisoire reçus : changer le mot
-   de passe, puis activer la **double authentification** (application d'authentification sur
-   le téléphone). Sans elle, les fonctions de titulaire restent bloquées.
-2. **Postes (appareils)** : enregistrer chaque poste de caisse ; un poste perdu se révoque ici.
-3. **Utilisateurs**, **Rôles et permissions**, **Groupes et équipes** : créer chaque membre de
+1. Une fois l'officine validée, ouvrir le lien reçu par e-mail (valable 48 heures), choisir son
+   mot de passe, puis activer la **double authentification** (application d'authentification sur
+   le téléphone). Lien perdu ou expiré : l'équipe PHARVO en renvoie un.
+2. Ensuite, se connecter avec son **e-mail** et son **mot de passe**. Le code à 6 chiffres n'est
+   demandé que sur un nouvel appareil, puis tous les 30 jours. **Mot de passe oublié ?** sur
+   l'écran de connexion envoie un lien valable 1 heure.
+   Compte créé avant cette version : l'identifiant marche toujours ; ajouter son adresse dans le
+   menu, **Mon adresse e-mail**.
+3. Un employé peut utiliser le back-office sur un appareil où le titulaire s'est déjà connecté.
+4. **Postes (appareils)** : enregistrer chaque poste de caisse ; un poste perdu se révoque ici.
+5. **Utilisateurs**, **Rôles et permissions**, **Groupes et équipes** : créer chaque membre de
    l'équipe avec son rôle (caissier, pharmacien, gérant…). Une personne = un compte.
-4. **Caisses et sessions** : créer les tiroirs-caisses.
-5. **Catalogue et lots** : produits, prix, codes-barres, **emplacement** (rayon), lots et dates
+6. **Caisses et sessions** : créer les tiroirs-caisses.
+7. **Catalogue et lots** : produits, prix, codes-barres, **emplacement** (rayon), lots et dates
    de péremption. Un changement de prix demande un motif et reste dans l'historique.
 
 ## 2. Le quotidien
@@ -37,7 +43,14 @@ les paramètres de l'officine.
 Les exports (PDF, Excel, CSV) portent la date, l'auteur et les filtres utilisés, et sont
 eux-mêmes enregistrés.
 
-## 3. Inventaire
+## 3. Rayons et inventaire
+
+**Rayons** (facultatif) → créer vos rayons (Parapharmacie, Pédiatrie, Premiers soins…), puis
+dans la fiche de chaque produit (**Catalogue et lots** → Modifier) choisir son rayon et, si
+besoin, l'étagère, le niveau et l'emplacement (ex. E02 / N03 / P05). L'écran **Rayons** montre
+pour chaque rayon le nombre de produits, les ruptures, les produits sous le seuil et les
+péremptions proches. Ranger ou déplacer un produit **ne change jamais son stock**. Un rayon se
+désactive, il ne se supprime pas. Le nom du rayon sert de zone d'inventaire.
 
 1. **Inventaire** → ouvrir une campagne sur une **zone** (un ou plusieurs emplacements, ou toute
    la pharmacie). La zone est gelée : les ventes continuent, les autres mouvements de stock

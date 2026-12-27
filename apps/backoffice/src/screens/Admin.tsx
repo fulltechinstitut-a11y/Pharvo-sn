@@ -2,13 +2,18 @@ import {
   ACCESS_LABELS,
   PLAN_KEYS,
   PLAN_LABELS,
+  SIGNUP_STATUS_LABELS,
+  signupActionAllowed,
+  whatsappLink,
   type AccessReason,
   type PlanKey,
+  type PublicContactsView,
+  type SignupAction,
   type SignupStatus,
   type SubscriptionStatus,
 } from '@pharvo/domain';
 import QRCode from 'qrcode';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import {
   Badge,
@@ -75,7 +80,7 @@ interface Signup {
   ownerFullName: string;
   email: string;
   phone: string;
-  ownerLogin: string;
+  licenseNumber: string | null;
   plan: PlanKey;
   message: string | null;
   status: SignupStatus;
@@ -83,6 +88,7 @@ interface Signup {
   decidedAt: string | null;
   decidedByName: string | null;
   decisionReason: string | null;
+  activatedAt: string | null;
 }
 
 interface TenantRow {
@@ -100,15 +106,6 @@ interface TenantRow {
     paidUntil: string | null;
     access: { allowed: boolean; reason: AccessReason };
   } | null;
-}
-
-interface Approval {
-  tenantId: string;
-  ownerLogin: string;
-  temporaryPassword: string;
-  deviceId: string;
-  deviceSecret: string;
-  trialEndsAt: string;
 }
 
 // --- Connexion --------------------------------------------------------------------------------
@@ -364,7 +361,7 @@ function AdminPassword({ onDone }: { onDone: () => void }) {
 // --- Tableau de bord --------------------------------------------------------------------------
 
 function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
-  const [tab, setTab] = useState<'signups' | 'tenants'>('signups');
+  const [tab, setTab] = useState<'signups' | 'tenants' | 'contacts'>('signups');
   return (
     <div className="min-h-dvh bg-slate-50">
       <header className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-white">
@@ -375,11 +372,15 @@ function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
           Déconnexion
         </Button>
       </header>
-      <nav className="flex gap-1 border-b border-slate-200 bg-white px-3" aria-label="Sections">
+      <nav
+        className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-3"
+        aria-label="Sections"
+      >
         {(
           [
             ['signups', 'Demandes d’inscription'],
             ['tenants', 'Officines et abonnements'],
+            ['contacts', 'Coordonnées publiques'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -398,17 +399,19 @@ function Dashboard({ me, onLogout }: { me: Me; onLogout: () => void }) {
         ))}
       </nav>
       <main className="mx-auto max-w-5xl p-3 sm:p-6">
-        {tab === 'signups' ? <Signups /> : <Tenants />}
+        {tab === 'signups' ? <Signups /> : tab === 'tenants' ? <Tenants /> : <Contacts />}
       </main>
     </div>
   );
 }
 
-const SIGNUP_BADGE: Record<SignupStatus, ReactNode> = {
-  pending: <Badge tone="amber">En attente</Badge>,
-  approved: <Badge tone="green">Validée</Badge>,
-  rejected: <Badge tone="red">Refusée</Badge>,
-};
+const SIGNUP_TONES = {
+  pending: 'amber',
+  in_review: 'teal',
+  info_requested: 'amber',
+  approved: 'green',
+  rejected: 'red',
+} as const;
 
 function Signups() {
   const [status, setStatus] = useState<SignupStatus | ''>('pending');
@@ -416,19 +419,42 @@ function Signups() {
     () => call<Signup[]>('GET', `/platform/signups${status ? `?status=${status}` : ''}`),
     [status],
   );
-  const [approving, setApproving] = useState<Signup | null>(null);
-  const [rejecting, setRejecting] = useState<Signup | null>(null);
+  const [open, setOpen] = useState<{
+    signup: Signup;
+    kind: SignupAction | 'resend' | 'history';
+  } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const send = async (s: Signup, path: string, reason?: string) => {
+    const r = await call<{ emailSent: boolean }>(
+      'POST',
+      `/platform/signups/${s.id}/${path}`,
+      reason ? { reason } : {},
+    );
+    if (path !== 'review') {
+      setNotice(
+        r.emailSent
+          ? `E-mail envoyé à ${s.email}.`
+          : `Décision enregistrée, mais l’e-mail à ${s.email} n’est pas parti : appelez le ${s.phone}.`,
+      );
+    }
+    setOpen(null);
+    reload();
+  };
+  const take = useAction();
 
   return (
     <>
       <PageHeader
         title="Demandes d’inscription"
-        subtitle="Vérifiez chaque officine (appel au titulaire, autorisation d’exercer) avant de valider. La validation crée l’officine et démarre l’essai gratuit."
+        subtitle="Vérifiez chaque officine (appel au titulaire, autorisation d’exercer) avant de valider. La validation envoie au responsable un lien d’activation ; l’officine est créée et l’essai démarre quand il l’utilise."
       />
       <div className="mb-4 flex flex-wrap gap-2">
         {(
           [
-            ['pending', 'En attente'],
+            ['pending', 'Nouvelles'],
+            ['in_review', 'En vérification'],
+            ['info_requested', 'Infos demandées'],
             ['approved', 'Validées'],
             ['rejected', 'Refusées'],
             ['', 'Toutes'],
@@ -443,7 +469,12 @@ function Signups() {
           </Button>
         ))}
       </div>
-      <ErrorBox error={error} />
+      <ErrorBox error={error ?? take.error} />
+      {notice && (
+        <div className="mb-4" role="status">
+          <Notice>{notice}</Notice>
+        </div>
+      )}
       {data && data.length === 0 && (
         <p className="rounded-lg bg-white p-8 text-center text-slate-500 ring-1 ring-slate-200">
           Aucune demande.
@@ -460,7 +491,9 @@ function Signups() {
                   {s.address ? ` · ${s.address}` : ''}
                 </div>
               </div>
-              <div className="shrink-0">{SIGNUP_BADGE[s.status]}</div>
+              <div className="shrink-0">
+                <Badge tone={SIGNUP_TONES[s.status]}>{SIGNUP_STATUS_LABELS[s.status]}</Badge>
+              </div>
             </div>
             <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2 [&>dd]:break-words gap-y-1 text-sm">
               <dt className="text-slate-500">Titulaire</dt>
@@ -477,8 +510,8 @@ function Signups() {
                   {s.email}
                 </a>
               </dd>
-              <dt className="text-slate-500">Identifiant</dt>
-              <dd className="font-mono">{s.ownerLogin}</dd>
+              <dt className="text-slate-500">Autorisation</dt>
+              <dd>{s.licenseNumber ?? 'Non demandée (ancienne demande)'}</dd>
               <dt className="text-slate-500">Forfait</dt>
               <dd>{PLAN_LABELS[s.plan]}</dd>
               <dt className="text-slate-500">Reçue le</dt>
@@ -488,7 +521,22 @@ function Signups() {
                   <dt className="text-slate-500">Décision</dt>
                   <dd>
                     {formatDate(s.decidedAt)} par {s.decidedByName}
-                    {s.decisionReason ? ` — ${s.decisionReason}` : ''}
+                  </dd>
+                </>
+              )}
+              {s.decisionReason && (
+                <>
+                  <dt className="text-slate-500">
+                    {s.status === 'info_requested' ? 'Demandé' : 'Motif'}
+                  </dt>
+                  <dd>{s.decisionReason}</dd>
+                </>
+              )}
+              {s.status === 'approved' && (
+                <>
+                  <dt className="text-slate-500">Compte</dt>
+                  <dd>
+                    {s.activatedAt ? `Activé le ${formatDate(s.activatedAt)}` : 'Pas encore activé'}
                   </dd>
                 </>
               )}
@@ -496,119 +544,150 @@ function Signups() {
             {s.message && (
               <p className="rounded bg-slate-50 p-2 text-sm text-slate-700">{s.message}</p>
             )}
-            {s.status === 'pending' && (
-              <div className="flex gap-2 pt-1">
-                <Button className="flex-1" onClick={() => setApproving(s)}>
-                  Valider
+            <div className="flex flex-wrap gap-2 pt-1">
+              {signupActionAllowed('approve', s.status) && (
+                <Button onClick={() => setOpen({ signup: s, kind: 'approve' })}>Valider</Button>
+              )}
+              {signupActionAllowed('review', s.status) && (
+                <Button
+                  variant="secondary"
+                  disabled={take.busy}
+                  onClick={() => void take.run(() => send(s, 'review'))}
+                >
+                  Prendre en charge
                 </Button>
-                <Button variant="secondary" className="flex-1" onClick={() => setRejecting(s)}>
+              )}
+              {signupActionAllowed('request_info', s.status) && (
+                <Button
+                  variant="secondary"
+                  onClick={() => setOpen({ signup: s, kind: 'request_info' })}
+                >
+                  Demander une information
+                </Button>
+              )}
+              {signupActionAllowed('reject', s.status) && (
+                <Button variant="secondary" onClick={() => setOpen({ signup: s, kind: 'reject' })}>
                   Refuser
                 </Button>
-              </div>
-            )}
+              )}
+              {s.status === 'approved' && !s.activatedAt && (
+                <Button variant="secondary" onClick={() => setOpen({ signup: s, kind: 'resend' })}>
+                  Renvoyer le lien
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => setOpen({ signup: s, kind: 'history' })}>
+                Historique
+              </Button>
+            </div>
           </Card>
         ))}
       </div>
-      {approving && (
-        <ApproveModal
-          signup={approving}
-          onClose={() => {
-            setApproving(null);
-            reload();
-          }}
+      {(open?.kind === 'approve' || open?.kind === 'resend') && (
+        <SendLinkModal
+          signup={open.signup}
+          resend={open.kind === 'resend'}
+          onClose={() => setOpen(null)}
+          onConfirm={() =>
+            send(open.signup, open.kind === 'resend' ? 'activation-link' : 'approve')
+          }
         />
       )}
-      {rejecting && (
+      {open?.kind === 'request_info' && (
         <ReasonModal
-          title={`Refuser la demande de ${rejecting.pharmacyName}`}
-          description="Le motif reste dans le journal de l’administration. Pensez à prévenir le demandeur."
+          title={`Information à demander à ${open.signup.pharmacyName}`}
+          description="Ce texte est envoyé tel quel au demandeur par e-mail et reste dans l’historique."
+          confirmLabel="Envoyer la demande"
+          onClose={() => setOpen(null)}
+          onConfirm={(reason) => send(open.signup, 'request-info', reason)}
+        />
+      )}
+      {open?.kind === 'reject' && (
+        <ReasonModal
+          title={`Refuser la demande de ${open.signup.pharmacyName}`}
+          description="Ce motif est envoyé tel quel au demandeur par e-mail et reste dans l’historique."
           confirmLabel="Refuser"
           danger
-          onClose={() => setRejecting(null)}
-          onConfirm={async (reason) => {
-            await call('POST', `/platform/signups/${rejecting.id}/reject`, { reason });
-            setRejecting(null);
-            reload();
-          }}
+          onClose={() => setOpen(null)}
+          onConfirm={(reason) => send(open.signup, 'reject', reason)}
         />
+      )}
+      {open?.kind === 'history' && (
+        <SignupHistoryModal signup={open.signup} onClose={() => setOpen(null)} />
       )}
     </>
   );
 }
 
-function ApproveModal({ signup, onClose }: { signup: Signup; onClose: () => void }) {
-  const [login, setLogin] = useState(signup.ownerLogin);
-  const [result, setResult] = useState<Approval | null>(null);
-  const [copied, setCopied] = useState(false);
+function SendLinkModal({
+  signup,
+  resend,
+  onClose,
+  onConfirm,
+}: {
+  signup: Signup;
+  resend: boolean;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
   const { busy, error, run } = useAction();
-
-  if (result) {
-    const text = [
-      `PHARVO — accès de ${signup.pharmacyName}`,
-      `Adresse : https://pharvo-backoffice.vercel.app`,
-      `Identifiant du poste : ${result.deviceId}`,
-      `Secret du poste : ${result.deviceSecret}`,
-      `Identifiant : ${result.ownerLogin}`,
-      `Mot de passe provisoire : ${result.temporaryPassword}`,
-      `Essai gratuit jusqu’au : ${formatDate(result.trialEndsAt)}`,
-    ].join('\n');
-    return (
-      <Modal title="Officine créée" onClose={onClose} wide>
-        <Notice>
-          Ces accès ne s’afficheront <strong>qu’une seule fois</strong>. Transmettez-les au
-          titulaire par un canal sûr (en personne ou par téléphone de préférence). À sa première
-          connexion, il active la double authentification et choisit son propre mot de passe.
-        </Notice>
-        <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md bg-slate-900 p-3 text-sm text-white">
-          {text}
-        </pre>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}
-          >
-            {copied ? 'Copié' : 'Copier'}
-          </Button>
-          <Button onClick={onClose}>J’ai transmis les accès</Button>
-        </div>
-      </Modal>
-    );
-  }
-
   return (
-    <Modal title={`Valider ${signup.pharmacyName}`} onClose={onClose}>
+    <Modal
+      title={resend ? `Nouveau lien pour ${signup.pharmacyName}` : `Valider ${signup.pharmacyName}`}
+      onClose={onClose}
+    >
       <p className="text-sm text-slate-600">
-        L’officine, le compte titulaire de {signup.ownerFullName} et un premier poste back-office
-        seront créés. L’essai gratuit de 15 jours démarre maintenant (forfait envisagé :{' '}
-        {PLAN_LABELS[signup.plan]}).
+        Un lien d’activation valable 48 heures est envoyé à{' '}
+        <strong className="break-all">{signup.email}</strong>.{' '}
+        {resend
+          ? 'Le lien précédent ne marchera plus.'
+          : `${signup.ownerFullName} choisit son mot de passe : l’officine est alors créée et l’essai gratuit démarre.`}
       </p>
-      <Field label="Identifiant du titulaire" hint="Modifiable si celui demandé ne convient pas.">
-        <input
-          className={inputClass}
-          value={login}
-          onChange={(e) => setLogin(e.target.value.toLowerCase())}
-        />
-      </Field>
       <ErrorBox error={error} />
       <div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={onClose} disabled={busy}>
           Annuler
         </Button>
-        <Button
-          disabled={busy || login.length < 3}
-          onClick={() =>
-            void run(async () =>
-              setResult(
-                await call<Approval>('POST', `/platform/signups/${signup.id}/approve`, {
-                  ownerLogin: login,
-                }),
-              ),
-            )
-          }
-        >
-          {busy ? 'Création…' : 'Valider et créer l’officine'}
+        <Button disabled={busy} onClick={() => void run(onConfirm)}>
+          {busy ? 'Envoi…' : resend ? 'Envoyer un nouveau lien' : 'Valider et envoyer le lien'}
         </Button>
       </div>
+    </Modal>
+  );
+}
+
+const SIGNUP_EVENTS: Record<string, string> = {
+  'signup.submitted': 'Demande reçue',
+  'signup.in_review': 'Prise en charge',
+  'signup.info_requested': 'Information demandée',
+  'signup.approved': 'Validée, lien d’activation créé',
+  'signup.link_resent': 'Nouveau lien d’activation',
+  'signup.rejected': 'Refusée',
+  'signup.activated': 'Compte activé par le responsable',
+};
+
+function SignupHistoryModal({ signup, onClose }: { signup: Signup; onClose: () => void }) {
+  const { data, error } = useResource(() =>
+    call<{ event: string; reason: string | null; createdAt: string; adminName: string | null }[]>(
+      'GET',
+      `/platform/signups/${signup.id}/history`,
+    ),
+  );
+  return (
+    <Modal title={`Historique — ${signup.pharmacyName}`} onClose={onClose} wide>
+      <ErrorBox error={error} />
+      {data?.length === 0 && <p className="text-sm text-slate-500">Aucun événement.</p>}
+      <ul className="divide-y divide-slate-100 text-sm">
+        {data?.map((e, i) => (
+          <li key={i} className="py-2">
+            <div className="font-medium">{SIGNUP_EVENTS[e.event] ?? e.event}</div>
+            <div className="text-slate-500">
+              {formatDate(e.createdAt)}
+              {e.adminName ? ` · ${e.adminName}` : ''}
+            </div>
+            {e.reason && <div className="text-slate-600">{e.reason}</div>}
+          </li>
+        ))}
+      </ul>
     </Modal>
   );
 }
@@ -925,5 +1004,155 @@ function HistoryModal({ tenant, onClose }: { tenant: TenantRow; onClose: () => v
         ))}
       </ul>
     </Modal>
+  );
+}
+
+// --- Coordonnées publiques (site vitrine, page À propos, bouton WhatsApp) ---------------------
+
+const CONTACT_FIELDS: {
+  key: Exclude<keyof PublicContactsView, 'configured' | 'updatedAt' | 'whatsappButton'>;
+  label: string;
+  hint?: string;
+  long?: boolean;
+}[] = [
+  { key: 'phone', label: 'Téléphone', hint: 'Format affiché tel quel, ex. +221 77 000 00 00.' },
+  {
+    key: 'whatsappNumber',
+    label: 'Numéro WhatsApp',
+    hint: 'Format international, ex. 221770000000. Permet le message pré-rempli.',
+  },
+  {
+    key: 'whatsappUrl',
+    label: 'Lien WhatsApp Business (facultatif)',
+    hint: 'Utilisé seulement si aucun numéro n’est renseigné.',
+  },
+  {
+    key: 'whatsappMessage',
+    label: 'Message WhatsApp pré-rempli',
+    long: true,
+  },
+  { key: 'email', label: 'Adresse e-mail' },
+  { key: 'address', label: 'Adresse ou localisation', hint: 'Ex. Saint-Louis, Sénégal.' },
+  { key: 'website', label: 'Site internet', hint: 'Adresse en https://' },
+  { key: 'facebook', label: 'Facebook', hint: 'Adresse en https://' },
+  { key: 'instagram', label: 'Instagram', hint: 'Adresse en https://' },
+  { key: 'linkedin', label: 'LinkedIn', hint: 'Adresse en https://' },
+  { key: 'youtube', label: 'YouTube', hint: 'Adresse en https://' },
+  { key: 'tiktok', label: 'TikTok', hint: 'Adresse en https://' },
+];
+
+function Contacts() {
+  const { data, error, reload } = useResource(() =>
+    call<PublicContactsView>('GET', '/platform/contacts'),
+  );
+  return (
+    <>
+      <PageHeader
+        title="Coordonnées publiques"
+        subtitle="Affichées sur le site PHARVO (page À propos, support, bouton WhatsApp) et sur les écrans publics du back-office. Un champ vide n’est pas affiché. Chaque modification est tracée."
+      />
+      <ErrorBox error={error} />
+      {data && <ContactsForm initial={data} onSaved={reload} />}
+    </>
+  );
+}
+
+function ContactsForm({ initial, onSaved }: { initial: PublicContactsView; onSaved: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>(() =>
+    Object.fromEntries(CONTACT_FIELDS.map((f) => [f.key, initial[f.key] ?? ''])),
+  );
+  const [button, setButton] = useState(initial.whatsappButton);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  const preview = whatsappLink({
+    whatsappNumber: values.whatsappNumber?.replace(/[\s+().-]/g, '') || null,
+    whatsappUrl: values.whatsappUrl || null,
+    whatsappMessage: values.whatsappMessage || null,
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSaved(false);
+    const body = {
+      ...Object.fromEntries(CONTACT_FIELDS.map((f) => [f.key, values[f.key]?.trim() || null])),
+      whatsappButton: button,
+    };
+    void run(() => call('POST', '/platform/contacts', body)).then((ok) => {
+      if (ok) {
+        setSaved(true);
+        onSaved();
+      }
+    });
+  };
+
+  return (
+    <Card className="p-4 sm:p-6">
+      <form className="space-y-4" onSubmit={submit}>
+        {!initial.configured && (
+          <Notice>
+            Aucune coordonnée enregistrée ici pour l’instant : le site affiche les coordonnées
+            validées par défaut, préremplies ci-dessous. Enregistrez pour les prendre en main.
+          </Notice>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {CONTACT_FIELDS.map((f) => (
+            <div key={f.key} className={f.long ? 'sm:col-span-2' : ''}>
+              <Field label={f.label} hint={f.hint}>
+                {f.long ? (
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    maxLength={300}
+                    value={values[f.key]}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                ) : (
+                  <input
+                    className={inputClass}
+                    value={values[f.key]}
+                    onChange={(e) => setValues((v) => ({ ...v, [f.key]: e.target.value }))}
+                  />
+                )}
+              </Field>
+            </div>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={button} onChange={(e) => setButton(e.target.checked)} />
+          Afficher le bouton WhatsApp flottant sur le site et les écrans publics
+        </label>
+        <p className="text-xs text-slate-500">
+          {preview ? (
+            <>
+              Le bouton ouvrira :{' '}
+              <a
+                href={preview}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all underline"
+              >
+                {preview}
+              </a>
+            </>
+          ) : (
+            'Sans numéro ni lien WhatsApp, le bouton n’est pas affiché.'
+          )}
+        </p>
+        <ErrorBox error={error} />
+        {saved && (
+          <Notice>
+            Coordonnées enregistrées : elles s’affichent dès le prochain chargement du site.
+          </Notice>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-500">
+            {initial.updatedAt ? `Dernière modification : ${formatDate(initial.updatedAt)}` : ''}
+          </span>
+          <Button type="submit" disabled={busy}>
+            Enregistrer
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }

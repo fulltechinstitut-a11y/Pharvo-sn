@@ -1,8 +1,13 @@
 import { Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { UnauthorizedError } from '../common/errors';
+import { PasswordChangeRequiredError, UnauthorizedError } from '../common/errors';
 import { AuthService } from './auth.service';
-import { ALLOW_PENDING_MFA, IS_PUBLIC, type PharvoRequest } from './decorators';
+import {
+  ALLOW_PENDING_MFA,
+  ALLOW_PROVISIONAL_PASSWORD,
+  IS_PUBLIC,
+  type PharvoRequest,
+} from './decorators';
 
 /**
  * Garde globale : toute route exige une session valide, sauf @Public().
@@ -27,12 +32,22 @@ export class AuthGuard implements CanActivate {
 
     const auth = await this.auth.authenticate(token);
     const pendingMfa = auth.isOwner && !auth.mfaVerified;
-    if (pendingMfa && !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_MFA, targets)) {
+    const mfaStep = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_MFA, targets);
+    if (pendingMfa && !mfaStep) {
       throw new UnauthorizedError(
         auth.mfaEnrolled
           ? 'Double authentification requise'
           : 'Activation de la double authentification requise',
         auth.mfaEnrolled ? 'mfa_required' : 'mfa_enrollment_required',
+      );
+    }
+    if (
+      auth.passwordChangeRequired &&
+      !mfaStep &&
+      !this.reflector.getAllAndOverride<boolean>(ALLOW_PROVISIONAL_PASSWORD, targets)
+    ) {
+      throw new PasswordChangeRequiredError(
+        'Remplacez d’abord votre mot de passe provisoire par un mot de passe personnel',
       );
     }
     req.auth = auth;

@@ -59,3 +59,24 @@ html {
 .word-in {
   animation: word-in 0.45s ease-out both;
 }
+
+/* Bouton WhatsApp : pulsation lente et discrète (coupée par prefers-reduced-motion ci-dessus). */
+@keyframes wa-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  70%,
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.wa-pulse {
+  animation: wa-pulse 2.8s ease-out infinite;
+}
+
+.wa-button {
+  margin-bottom: env(safe-area-inset-bottom);
+}

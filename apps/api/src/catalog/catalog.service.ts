@@ -44,6 +44,13 @@ export interface ProductView {
   presentation: string | null;
   /** Emplacement physique (zone d’inventaire, ADR-0028). */
   location: string | null;
+  /** Rayon (ADR-0031) et position facultative dans le rayon. */
+  aisleId: string | null;
+  aisleName: string | null;
+  aisleStatus: 'active' | 'archived' | null;
+  shelf: string | null;
+  shelfLevel: string | null;
+  slot: string | null;
   familyId: string | null;
   familyName: string | null;
   salePriceXof: number;
@@ -88,6 +95,8 @@ export interface HistoryEntry {
 export interface ProductFilter {
   q?: string | undefined;
   familyId?: string | undefined;
+  /** Identifiant de rayon, ou 'none' : produits sans rayon. */
+  aisleId?: string | undefined;
   status?: 'active' | 'archived' | 'all' | undefined;
   alert?: 'low' | 'over' | 'soon' | 'expired' | undefined;
   limit?: number | undefined;
@@ -99,6 +108,12 @@ interface ProductRow {
   name: string;
   presentation: string | null;
   location: string | null;
+  aisle_id: string | null;
+  aisle_name: string | null;
+  aisle_status: 'active' | 'archived' | null;
+  shelf: string | null;
+  shelf_level: string | null;
+  slot: string | null;
   family_id: string | null;
   family_name: string | null;
   sale_price_xof: string;
@@ -124,7 +139,8 @@ const isoDay = (d: Date | string | null): string | null =>
  * $1 = date du jour (Dakar), $2 = seuil d'alerte de péremption en jours.
  */
 const PRODUCT_SELECT = `
-  SELECT p.id, p.name, p.presentation, p.location, p.family_id, f.name AS family_name, p.sale_price_xof,
+  SELECT p.id, p.name, p.presentation, p.location, p.aisle_id, a.name AS aisle_name,
+         a.status AS aisle_status, p.shelf, p.shelf_level, p.slot, p.family_id, f.name AS family_name, p.sale_price_xof,
          p.min_stock, p.max_stock, p.regulatory, p.status, p.version, p.updated_at,
          (SELECT array_agg(b.code ORDER BY b.created_at) FROM product_barcodes b
             WHERE b.product_id = p.id AND b.removed_at IS NULL) AS barcodes,
@@ -132,6 +148,7 @@ const PRODUCT_SELECT = `
          coalesce(s.expired, 0) AS expired, coalesce(s.soon, 0) AS soon, s.nearest
   FROM products p
   LEFT JOIN product_families f ON f.id = p.family_id
+  LEFT JOIN aisles a ON a.id = p.aisle_id
   LEFT JOIN (
     SELECT product_id,
            sum(quantity) AS total,
@@ -152,6 +169,12 @@ function toProduct(r: ProductRow): ProductView {
     name: r.name,
     presentation: r.presentation,
     location: r.location,
+    aisleId: r.aisle_id,
+    aisleName: r.aisle_name,
+    aisleStatus: r.aisle_status,
+    shelf: r.shelf,
+    shelfLevel: r.shelf_level,
+    slot: r.slot,
     familyId: r.family_id,
     familyName: r.family_name,
     salePriceXof: Number(r.sale_price_xof),
@@ -294,6 +317,11 @@ export class CatalogService {
       params.push(filter.familyId);
       where.push(`p.family_id = $${params.length}`);
     }
+    if (filter.aisleId === 'none') where.push('p.aisle_id IS NULL');
+    else if (filter.aisleId) {
+      params.push(filter.aisleId);
+      where.push(`p.aisle_id = $${params.length}`);
+    }
     const q = filter.q?.trim();
     if (q) {
       params.push(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, q);
@@ -387,10 +415,13 @@ export class CatalogService {
     assertThresholds(input);
     return this.db.withTenant(auth.tenantId, async (client) => {
       await this.assertFamily(client, input.familyId);
+      input = await withPlacement(client, input, null);
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO products (tenant_id, name, presentation, family_id, sale_price_xof,
-           min_stock, max_stock, regulatory, created_by, updated_by, location)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
+           min_stock, max_stock, regulatory, created_by, updated_by, location,
+           aisle_id, shelf, shelf_level, slot)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13, $14)
+         RETURNING id`,
         [
           auth.tenantId,
           input.name,
@@ -402,6 +433,10 @@ export class CatalogService {
           JSON.stringify(input.regulatory),
           auth.userId,
           input.location,
+          input.aisleId,
+          input.shelf,
+          input.shelfLevel,
+          input.slot,
         ],
       );
       const id = rows[0]!.id;
@@ -440,6 +475,8 @@ export class CatalogService {
       if (!lock.rowCount) throw new NotFoundError('Produit introuvable ou archivé');
       const before = await this.getWith(client, id);
       await this.assertFamily(client, input.familyId);
+      // Changer de rayon ne touche qu'au rangement : aucun mouvement de stock n'est écrit.
+      input = await withPlacement(client, input, before.aisleId);
       if ((input.location ?? null) !== before.location) {
         await this.assertLocationsNotFrozen(client, [before.location, input.location ?? null]);
       }
@@ -466,7 +503,8 @@ export class CatalogService {
       await client.query(
         `UPDATE products SET name = $2, presentation = $3, family_id = $4, sale_price_xof = $5,
            min_stock = $6, max_stock = $7, regulatory = $8, version = version + 1,
-           updated_at = now(), updated_by = $9, location = $10
+           updated_at = now(), updated_by = $9, location = $10,
+           aisle_id = $11, shelf = $12, shelf_level = $13, slot = $14
          WHERE id = $1`,
         [
           id,
@@ -479,6 +517,10 @@ export class CatalogService {
           JSON.stringify(input.regulatory),
           auth.userId,
           input.location ?? null,
+          input.aisleId,
+          input.shelf,
+          input.shelfLevel,
+          input.slot,
         ],
       );
       const wanted = new Set(input.barcodes);
@@ -598,14 +640,7 @@ export class CatalogService {
     client: PoolClient,
     locations: (string | null)[],
   ): Promise<void> {
-    const { rows } = await client.query<{ label: string }>(FROZEN_LOCATION_SQL, [
-      locations.map((l) => l ?? NO_LOCATION),
-    ]);
-    if (rows[0]) {
-      throw new ConflictError(
-        `Inventaire « ${rows[0].label} » en cours : l’emplacement du produit ne peut pas changer avant sa clôture`,
-      );
-    }
+    await assertLocationsNotFrozen(client, locations);
   }
 
   private async assertFamily(client: PoolClient, familyId: string | null): Promise<void> {
@@ -643,6 +678,51 @@ const FROZEN_LOCATION_SQL = `
     AND (c.locations IS NULL OR c.locations && $1::text[])
   LIMIT 1`;
 
+/** Refuse tout changement d'emplacement touchant une zone en cours d'inventaire (ADR-0028). */
+export async function assertLocationsNotFrozen(
+  client: PoolClient,
+  locations: (string | null)[],
+): Promise<void> {
+  const { rows } = await client.query<{ label: string }>(FROZEN_LOCATION_SQL, [
+    locations.map((l) => l ?? NO_LOCATION),
+  ]);
+  if (rows[0]) {
+    throw new ConflictError(
+      `Inventaire « ${rows[0].label} » en cours : l’emplacement du produit ne peut pas changer avant sa clôture`,
+    );
+  }
+}
+
+/**
+ * Rangement du produit (ADR-0031). Avec un rayon, son nom devient l'emplacement (zone
+ * d'inventaire) ; un rayon désactivé n'est accepté que s'il était déjà celui du produit.
+ * Sans rayon, l'emplacement libre reste possible, sans étagère, niveau ni emplacement.
+ */
+async function withPlacement(
+  client: PoolClient,
+  input: ProductInput,
+  currentAisleId: string | null,
+): Promise<ProductInput> {
+  if (!input.aisleId) {
+    if (input.shelf || input.shelfLevel || input.slot) {
+      throw new ValidationError(
+        'Choisissez un rayon pour indiquer l’étagère, le niveau ou l’emplacement',
+      );
+    }
+    return { ...input, aisleId: null };
+  }
+  const { rows } = await client.query<{ name: string; status: 'active' | 'archived' }>(
+    `SELECT name, status FROM aisles WHERE id = $1`,
+    [input.aisleId],
+  );
+  const aisle = rows[0];
+  if (!aisle) throw new ValidationError('Rayon inconnu');
+  if (aisle.status !== 'active' && input.aisleId !== currentAisleId) {
+    throw new ValidationError('Ce rayon est désactivé : réactivez-le ou choisissez-en un autre');
+  }
+  return { ...input, location: aisle.name };
+}
+
 function assertThresholds(input: ProductInput): void {
   const problem = stockThresholdsProblem(input);
   if (problem) throw new ValidationError(problem);
@@ -653,6 +733,10 @@ function snapshot(p: ProductView): Record<string, unknown> {
     name: p.name,
     presentation: p.presentation,
     location: p.location,
+    aisleId: p.aisleId,
+    shelf: p.shelf,
+    shelfLevel: p.shelfLevel,
+    slot: p.slot,
     familyId: p.familyId,
     salePriceXof: p.salePriceXof,
     minStock: p.minStock,

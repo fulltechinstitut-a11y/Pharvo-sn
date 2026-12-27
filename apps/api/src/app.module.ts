@@ -7,6 +7,7 @@ import { HealthController } from './health/health.controller';
 import { IdentityModule } from './identity/identity.module';
 import { JournalModule } from './journal/journal.module';
 import { ReceptionModule } from './reception/reception.module';
+import { MailModule } from './mail/mail.module';
 import { PlatformModule } from './platform/platform.module';
 import { SalesModule } from './sales/sales.module';
 import { PricingModule } from './pricing/pricing.module';
@@ -20,6 +21,7 @@ import { TenantsModule } from './tenants/tenants.module';
 @Module({
   imports: [
     DatabaseModule,
+    MailModule,
     TenantsModule,
     JournalModule,
     IdentityModule,

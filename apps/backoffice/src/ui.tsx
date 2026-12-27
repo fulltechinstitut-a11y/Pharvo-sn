@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import { ApiError } from './api';
 
 const DAKAR = new Intl.DateTimeFormat('fr-SN', {
@@ -72,6 +79,36 @@ export function Field({
 
 export const inputClass =
   'w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-pharvo-600 focus:ring-2 focus:ring-pharvo-600/20';
+
+/** Mot de passe avec bouton « Afficher / Masquer », hors du libellé du champ. */
+export function PasswordField({
+  label,
+  hint,
+  ...props
+}: { label: string; hint?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <Field label={label} hint={hint}>
+        <input
+          {...props}
+          type={shown ? 'text' : 'password'}
+          autoCapitalize="none"
+          spellCheck={false}
+          className={inputClass}
+        />
+      </Field>
+      <button
+        type="button"
+        onClick={() => setShown((v) => !v)}
+        aria-label={`${shown ? 'Masquer' : 'Afficher'} : ${label}`}
+        className="absolute right-0 top-0 text-xs font-medium leading-5 text-pharvo-700 underline"
+      >
+        {shown ? 'Masquer' : 'Afficher'}
+      </button>
+    </div>
+  );
+}
 
 export function ErrorBox({ error }: { error: string | null }) {
   if (!error) return null;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { positionCodeSchema } from './aisles';
 import { locationSchema } from './inventory';
 import type { PermissionAction } from './permissions';
 
@@ -257,6 +258,12 @@ export const productInputSchema = z
     familyId: z.string().uuid().nullable().default(null),
     /** Emplacement physique (rayon, réserve…) : sert de zone d'inventaire (ADR-0028). */
     location: locationSchema,
+    /** Rayon (ADR-0031) : s'il est choisi, son nom devient l'emplacement du produit. */
+    aisleId: z.string().uuid().nullable().default(null),
+    /** Position facultative dans le rayon : étagère, niveau, emplacement (ex. E02, N03, P05). */
+    shelf: positionCodeSchema,
+    shelfLevel: positionCodeSchema,
+    slot: positionCodeSchema,
     salePriceXof: xofAmountSchema,
     minStock: z.number().int().min(0).max(1_000_000).default(0),
     /** Au-delà, le produit est signalé en surstock (F-05). `null` : pas de plafond. */

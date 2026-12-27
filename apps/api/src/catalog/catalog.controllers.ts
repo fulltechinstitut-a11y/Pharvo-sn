@@ -1,5 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import {
+  aisleInputSchema,
+  aisleStatusSchema,
   inventoryCancelSchema,
   inventoryCountSchema,
   inventoryOpenSchema,
@@ -19,6 +21,7 @@ import { parseBody } from '../common/validation';
 import { PermissionsService } from '../access/permissions.service';
 import type { AuthContext } from '../identity/auth.types';
 import { CurrentAuth } from '../identity/decorators';
+import { AislesService } from './aisles.service';
 import { CatalogService } from './catalog.service';
 import { InventoryService } from './inventory.service';
 import { StockAdjustmentsService } from './stock-adjustments.service';
@@ -93,6 +96,7 @@ export class CatalogController {
     @CurrentAuth() auth: AuthContext,
     @Query('q') q?: string,
     @Query('familyId') familyId?: string,
+    @Query('aisleId') aisleId?: string,
     @Query('status') status?: string,
     @Query('alert') alert?: string,
     @Query('limit') limit?: string,
@@ -115,6 +119,7 @@ export class CatalogController {
     return this.catalog.list(auth, {
       q: q?.slice(0, 100),
       familyId: optionalUuid(familyId, 'Famille'),
+      aisleId: aisleId === 'none' ? 'none' : optionalUuid(aisleId, 'Rayon'),
       status: st.data,
       alert: al.data,
       limit: intQuery(limit, 100, 500),
@@ -341,5 +346,54 @@ export class InventoryController {
     await this.perms.require(auth, 'stock', 'validate');
     const { reason } = parseBody(inventoryCancelSchema, body);
     return this.inventory.cancel(auth, idParam(id), reason);
+  }
+}
+
+/**
+ * Rayons (ADR-0031) : consultation stock:view ; création, modification et désactivation
+ * stock:configure, comme les familles et la fiche produit. Aucune route n'écrit de stock.
+ */
+@Controller('catalog/aisles')
+export class AislesController {
+  constructor(
+    private readonly aisles: AislesService,
+    private readonly perms: PermissionsService,
+  ) {}
+
+  @Get()
+  async list(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'stock', 'view');
+    return this.aisles.list(auth);
+  }
+
+  @Get('overview')
+  async overview(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'stock', 'view');
+    return this.aisles.overview(auth);
+  }
+
+  @Post()
+  async create(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'configure');
+    return this.aisles.create(auth, parseBody(aisleInputSchema, body));
+  }
+
+  @Post(':id')
+  @HttpCode(200)
+  async update(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown) {
+    await this.perms.require(auth, 'stock', 'configure');
+    return this.aisles.update(auth, idParam(id), parseBody(aisleInputSchema, body));
+  }
+
+  @Post(':id/status')
+  @HttpCode(200)
+  async setStatus(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    await this.perms.require(auth, 'stock', 'configure');
+    const { status } = parseBody(aisleStatusSchema, body);
+    return this.aisles.setStatus(auth, idParam(id), status);
   }
 }

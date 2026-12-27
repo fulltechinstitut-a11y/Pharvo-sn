@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactElement } from 'react';
-import { deviceStore } from './device';
 import { MODULES, type ScreenId } from './modules';
-import { DeviceSetup, Login, MfaEnroll, MfaVerify } from './screens/Auth';
+import { EmailModal } from './screens/AccountLinks';
+import { Login, MfaEnroll, MfaVerify } from './screens/Auth';
+import { AislesScreen } from './screens/Aisles';
 import { AnomaliesScreen } from './screens/Anomalies';
 import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
@@ -21,7 +22,9 @@ import { StockScreen } from './screens/Stock';
 import { UsersScreen } from './screens/Users';
 import { ValidationsScreen } from './screens/Validations';
 import { SessionProvider, useAuth, useSession } from './session';
+import { Notice } from './ui';
 import { useApiHealth, type ApiState } from './useApiHealth';
+import { WhatsAppButton } from './WhatsAppButton';
 
 const API_LABEL: Record<ApiState, string> = {
   loading: 'API : vérification…',
@@ -38,6 +41,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   history: HistoryScreen,
   catalog: CatalogScreen,
   stock: StockScreen,
+  aisles: AislesScreen,
   receptions: ReceptionsScreen,
   cash: CashScreen,
   customers: CustomersScreen,
@@ -51,28 +55,15 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
 };
 
 export function App() {
-  const [hasDevice, setHasDevice] = useState(() => deviceStore.get() !== null);
   const { state, reload, logout } = useAuth();
 
-  if (!hasDevice)
-    return (
-      <DeviceSetup
-        onDone={() => {
-          setHasDevice(true);
-          void reload();
-        }}
-      />
-    );
   if (state.status === 'loading') return <div className="p-8 text-slate-500">Chargement…</div>;
   if (state.status === 'anonymous')
     return (
-      <Login
-        onLoggedIn={() => void reload()}
-        onResetDevice={() => {
-          deviceStore.clear();
-          setHasDevice(false);
-        }}
-      />
+      <>
+        <Login onLoggedIn={() => void reload()} />
+        <WhatsAppButton />
+      </>
     );
   if (state.status === 'mfa_enrollment')
     return <MfaEnroll me={state.me} onDone={() => void reload()} onLogout={() => void logout()} />;
@@ -112,6 +103,7 @@ function Shell() {
   });
   const [menuOpen, setMenuOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
   useEffect(() => {
     if (screen) window.location.hash = screen;
     setMenuOpen(false);
@@ -217,6 +209,13 @@ function Shell() {
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
             <button
               type="button"
+              onClick={() => setChangingEmail(true)}
+              className="text-xs underline opacity-80 hover:opacity-100"
+            >
+              Mon adresse e-mail
+            </button>
+            <button
+              type="button"
               onClick={() => setChangingPassword(true)}
               className="text-xs underline opacity-80 hover:opacity-100"
             >
@@ -232,8 +231,26 @@ function Shell() {
           </div>
         </div>
       </nav>
+      {changingEmail && (
+        <EmailModal current={me.email ?? null} onClose={() => setChangingEmail(false)} />
+      )}
       {changingPassword && <PasswordModal onClose={() => setChangingPassword(false)} />}
       <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        {me.isOwner && me.email === null && (
+          <div className="mb-6">
+            <Notice>
+              Ajoutez votre adresse e-mail pour vous connecter plus simplement et retrouver votre
+              accès en cas de mot de passe oublié.{' '}
+              <button
+                type="button"
+                className="font-medium underline"
+                onClick={() => setChangingEmail(true)}
+              >
+                Ajouter mon adresse
+              </button>
+            </Notice>
+          </div>
+        )}
         {Screen ? (
           <Screen />
         ) : (

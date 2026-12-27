@@ -14,6 +14,7 @@ import { AccessLogService } from '../src/identity/access-log.service';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { currentTotp } from '../src/identity/secrets';
 import { JournalService } from '../src/journal/journal.service';
+import { acceptGivenPasswords } from './helpers';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 
@@ -106,6 +107,7 @@ describe.skipIf(!hasDb)('groupes, rôles et permissions (PostgreSQL)', () => {
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
     app.setGlobalPrefix('api');
     await app.init();
+    acceptGivenPasswords(app);
     await app.getHttpAdapter().getInstance().ready();
     accessLog = app.get(AccessLogService);
     journal = app.get(JournalService);
@@ -366,6 +368,7 @@ describe.skipIf(!hasDb)('groupes, rôles et permissions (PostgreSQL)', () => {
         isOwner: false,
         mfaVerified: false,
         mfaEnrolled: false,
+        passwordChangeRequired: false,
       };
 
       expect(await perms.check(ctx, 'sales', 'create')).toEqual({

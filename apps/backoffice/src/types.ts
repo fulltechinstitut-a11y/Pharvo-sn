@@ -23,6 +23,8 @@ export interface Me {
   mfaVerified: boolean;
   /** Mot de passe donné par quelqu'un d'autre : à remplacer avant d'entrer (ADR-0017). */
   mustChangePassword?: boolean;
+  /** Adresse vérifiée ; null tant que la personne ne l'a pas ajoutée. */
+  email?: string | null;
 }
 
 export interface EffectivePermissions {
@@ -131,6 +133,18 @@ export type { PermissionAction, PermissionGrant, PermissionModule, PermissionSco
 
 export type ExpiryStatus = 'ok' | 'soon' | 'expired';
 
+/** Rayon de rangement (ADR-0031). */
+export interface Aisle {
+  id: string;
+  name: string;
+  description: string | null;
+  placement: string | null;
+  status: 'active' | 'archived';
+  productCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Family {
   id: string;
   name: string;
@@ -150,6 +164,13 @@ export interface Product {
   presentation: string | null;
   /** Emplacement physique (zone d’inventaire). */
   location: string | null;
+  /** Rayon et position facultative (étagère, niveau, emplacement). */
+  aisleId: string | null;
+  aisleName: string | null;
+  aisleStatus: 'active' | 'archived' | null;
+  shelf: string | null;
+  shelfLevel: string | null;
+  slot: string | null;
   familyId: string | null;
   familyName: string | null;
   salePriceXof: number;

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminApp } from './Admin';
-import { SignupPage, suggestLogin } from './Signup';
+import { SignupPage } from './Signup';
 
 type Route = (body: Record<string, unknown>) => { status?: number; body?: unknown };
 
@@ -36,33 +36,30 @@ describe('inscription d’une officine', () => {
     vi.unstubAllGlobals();
   });
 
-  it('propose un identifiant à partir du nom', () => {
-    expect(suggestLogin('Aïssatou  Ndiaye-Fall')).toBe('aissatou.ndiaye.fall');
-  });
-
   it('envoie la demande, avec le forfait choisi sur le site, et annonce la vérification', async () => {
     const calls = mockApi({ '/signup': () => ({ status: 201, body: { id: 'x' } }) });
     render(<SignupPage />);
-    expect((screen.getByRole('radio', { name: /PHARVO GARDE/ }) as HTMLInputElement).checked).toBe(
-      true,
-    );
+    // Le forfait est rappelé, jamais redemandé ; aucun identifiant à inventer.
+    expect(screen.getByText('PHARVO GARDE')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByLabelText(/Identifiant/)).toBeNull();
     fill('Nom de l’officine', 'Pharmacie de Sor');
     fill('Ville', 'Saint-Louis');
+    fill('Adresse', 'Rue 1');
+    fill(/Numéro d’autorisation/, 'AUT-1');
     fill('Nom complet', 'Awa Diop');
-    expect((screen.getByLabelText(/Identifiant de connexion/) as HTMLInputElement).value).toBe(
-      'awa.diop',
-    );
-    fill('E-mail', 'awa@exemple.sn');
+    fill(/^E-mail/, 'awa@exemple.sn');
     fill('Téléphone', '+221 77 000 00 00');
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer ma demande' }));
     expect(await screen.findByRole('heading', { name: 'Demande envoyée' })).toBeTruthy();
     expect(calls[0]!.body).toMatchObject({
       pharmacyName: 'Pharmacie de Sor',
-      ownerLogin: 'awa.diop',
+      licenseNumber: 'AUT-1',
       plan: 'garde',
-      address: null,
+      address: 'Rue 1',
       website: '',
     });
+    expect(calls[0]!.body).not.toHaveProperty('ownerLogin');
   });
 
   it('affiche le refus du serveur', async () => {
@@ -78,8 +75,10 @@ describe('inscription d’une officine', () => {
     render(<SignupPage />);
     fill('Nom de l’officine', 'Pharmacie de Sor');
     fill('Ville', 'Saint-Louis');
+    fill('Adresse', 'Rue 1');
+    fill(/Numéro d’autorisation/, 'AUT-1');
     fill('Nom complet', 'Awa Diop');
-    fill('E-mail', 'awa@exemple.sn');
+    fill(/^E-mail/, 'awa@exemple.sn');
     fill('Téléphone', '+221 77 000 00 00');
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer ma demande' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/déjà en cours/);
@@ -94,7 +93,7 @@ const SIGNUP = {
   ownerFullName: 'Awa Diop',
   email: 'awa@exemple.sn',
   phone: '+221 77 000 00 00',
-  ownerLogin: 'awa.diop',
+  licenseNumber: 'AUT-1',
   plan: 'dispensation',
   message: null,
   status: 'pending',
@@ -102,6 +101,7 @@ const SIGNUP = {
   decidedAt: null,
   decidedByName: null,
   decisionReason: null,
+  activatedAt: null,
 };
 
 describe('administration PHARVO', () => {
@@ -111,7 +111,7 @@ describe('administration PHARVO', () => {
     vi.unstubAllGlobals();
   });
 
-  it('connexion avec double authentification, puis validation d’une demande : accès affichés une fois', async () => {
+  it('connexion avec double authentification, puis validation d’une demande : un lien part, aucun code n’est affiché', async () => {
     let verified = false;
     const calls = mockApi({
       '/platform/auth/login': () => ({ body: { token: 'adm', mfa: 'required' } }),
@@ -130,14 +130,7 @@ describe('administration PHARVO', () => {
       },
       '/platform/signups': () => ({ body: [SIGNUP] }),
       [`/platform/signups/${SIGNUP.id}/approve`]: () => ({
-        body: {
-          tenantId: 't',
-          ownerLogin: 'awa.diop',
-          temporaryPassword: 'Provisoire-123',
-          deviceId: 'dev-1',
-          deviceSecret: 'secret-du-poste',
-          trialEndsAt: '2026-12-24T10:00:00.000Z',
-        },
+        body: { emailSent: true },
       }),
     });
     render(<AdminApp />);
@@ -152,12 +145,50 @@ describe('administration PHARVO', () => {
     expect(calls.find((c) => c.path.startsWith('/platform/signups'))!.auth).toBe('Bearer adm');
     fireEvent.click(screen.getByRole('button', { name: 'Valider' }));
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Valider et créer l’officine', hidden: true }),
+      await screen.findByRole('button', { name: 'Valider et envoyer le lien', hidden: true }),
     );
-    await waitFor(() => expect(screen.getByText(/qu’une seule fois/)).toBeTruthy());
-    expect(screen.getByText(/Mot de passe provisoire : Provisoire-123/)).toBeTruthy();
-    expect(screen.getByText(/Secret du poste : secret-du-poste/)).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('E-mail envoyé à awa@exemple.sn.'),
+    );
     // La session d'administration ne se mélange jamais à celle d'une officine.
     expect(sessionStorage.getItem('pharvo.session')).toBeNull();
+  });
+
+  it('demande une information, signale un e-mail non parti et montre l’historique', async () => {
+    sessionStorage.setItem('pharvo.platform.session', 'adm');
+    const calls = mockApi({
+      '/platform/auth/me': () => ({
+        body: {
+          email: 'a@pharvo.sn',
+          fullName: 'Équipe PHARVO',
+          mfaVerified: true,
+          mfaEnrolled: true,
+          mustChangePassword: false,
+        },
+      }),
+      '/platform/signups': () => ({ body: [SIGNUP] }),
+      [`/platform/signups/${SIGNUP.id}/request-info`]: () => ({ body: { emailSent: false } }),
+      [`/platform/signups/${SIGNUP.id}/history`]: () => ({
+        body: [
+          {
+            event: 'signup.info_requested',
+            reason: 'Autorisation illisible',
+            createdAt: '2026-12-10T10:00:00.000Z',
+            adminName: 'Équipe PHARVO',
+          },
+        ],
+      }),
+    });
+    render(<AdminApp />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Demander une information' }));
+    fill(/^Motif/, 'Autorisation illisible');
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer la demande', hidden: true }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/n’est pas parti/));
+    expect(calls.find((c) => c.path.endsWith('/request-info'))!.body).toEqual({
+      reason: 'Autorisation illisible',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Historique' }));
+    expect(await screen.findByText('Information demandée')).toBeTruthy();
+    expect(screen.getByText('Autorisation illisible')).toBeTruthy();
   });
 });
