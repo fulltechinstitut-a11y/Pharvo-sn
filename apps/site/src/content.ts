@@ -132,7 +132,7 @@ export const MODULES: Module[] = [
   },
   {
     id: 'pilotage',
-    status: 'soon',
+    status: 'ok',
     tab: 'Piloter',
     title: 'Des indicateurs qui s’expliquent en un clic',
     points: [
@@ -267,6 +267,6 @@ export const FAQ = [
   },
   {
     q: 'Où en est PHARVO aujourd’hui ?',
-    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes, les shifts et heures de relais, le suivi des écarts de caisse, le rapport de journée par shift, ainsi que l’annulation et le remboursement de ticket, les remises, les changements de prix, les entrées et sorties de caisse, la correction du moyen de paiement et les régularisations de stock avec double validation sont opérationnels, comme la vente simple sans Internet. Les ventes faites pendant une coupure qui ne passent plus sont tranchées au back-office par une personne habilitée. Le tiers payant et les tableaux de bord sont en développement, avec un pilote à Saint-Louis.',
+    a: 'Les comptes, les équipes, les droits, le stock par lots, les réceptions fournisseurs et la vente au comptoir (espèces, Wave, Orange Money, carte, ticket), les sessions de caisse (fonds initial, espèces attendues, écart à la fermeture), le crédit client (plafonds, remboursements, retards), la passation de caisse entre équipes, les shifts et heures de relais, le suivi des écarts de caisse, le rapport de journée par shift, ainsi que l’annulation et le remboursement de ticket, les remises, les changements de prix, les entrées et sorties de caisse, la correction du moyen de paiement et les régularisations de stock avec double validation, le tableau de bord, les rapports par équipe, personne et poste et leurs exports sont opérationnels, comme la vente simple sans Internet. Les ventes faites pendant une coupure qui ne passent plus sont tranchées au back-office par une personne habilitée. Le tiers payant et le pilotage de plusieurs officines sont en développement, avec un pilote à Saint-Louis.',
   },
 ];

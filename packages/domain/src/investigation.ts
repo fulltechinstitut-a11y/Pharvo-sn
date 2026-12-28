@@ -141,8 +141,28 @@ export interface InvestigationOptions {
   products: { id: string; name: string }[];
 }
 
-export const COMPARE_BY = ['group', 'shift'] as const;
+export const COMPARE_BY = ['group', 'shift', 'user', 'device'] as const;
 export type CompareBy = (typeof COMPARE_BY)[number];
+
+/** Textes du comparatif, communs à l'écran et aux exports. */
+export const COMPARE_LABELS: Record<CompareBy, { label: string; note: string }> = {
+  group: {
+    label: 'Équipe',
+    note: 'Chaque opération compte pour l’équipe de son auteur au moment où elle a été faite',
+  },
+  shift: {
+    label: 'Shift',
+    note: 'Chaque opération compte pour le shift pendant lequel elle a été faite',
+  },
+  user: {
+    label: 'Personne',
+    note: 'Chaque opération compte pour son auteur ; un écart, pour le responsable de la caisse',
+  },
+  device: {
+    label: 'Poste',
+    note: 'Chaque opération compte pour le poste où elle a été faite ou demandée ; un écart, pour le poste de la session de caisse',
+  },
+};
 
 export interface CompareRow {
   /** `null` : opérations hors équipe ou hors shift ; `'unattributed'` : écarts contestés. */
@@ -164,7 +184,7 @@ export interface CompareResult {
   firstDay: string;
   lastDay: string;
   rows: CompareRow[];
-  /** Écarts contestés (passation avec réserve) : jamais imputés à une équipe. */
+  /** Écarts contestés (passation avec réserve) : jamais imputés. */
   unattributedGaps: { count: number; gapXof: number };
   generatedAt: string;
 }

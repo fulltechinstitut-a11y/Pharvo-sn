@@ -33,6 +33,7 @@ caisses, stock, contrôles. Le poste de caisse sert à vendre ; le caissier a so
 | Ruptures, péremptions proches                | **Stock et alertes**                        |
 | Livraisons des fournisseurs                  | **Réceptions et fournisseurs**              |
 | Retrouver une opération, comparer            | **Investigation**                           |
+| Totaux par équipe, shift, personne ou poste  | **Investigation**, onglet **Comparatif**    |
 | Qui a fait quoi, qui s'est connecté          | **Historique et accès**                     |
 
 Toute opération sensible demande une **seconde personne** : personne ne valide sa propre

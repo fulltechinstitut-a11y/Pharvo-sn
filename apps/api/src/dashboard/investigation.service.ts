@@ -50,7 +50,7 @@ const TIME_IN = (col: string, from: string, to: string) =>
 /**
  * Investigation (S11, 2e lot ; ADR-0026) : recherche dans le journal des opérations, avec
  * filtres et raccourcis vers l'historique des opérations sensibles, et vue comparative par
- * équipe ou par shift. Même droit et même portée que le tableau de bord.
+ * équipe, shift, personne ou poste. Même droit et même portée que le tableau de bord.
  */
 @Injectable()
 export class InvestigationService {
@@ -317,7 +317,7 @@ export class InvestigationService {
 
   /**
    * Vue comparative : ventes, annulations, remises et écarts par équipe (appartenance de
-   * l'auteur au moment de l'opération) ou par shift. Un écart contesté (passation avec réserve)
+   * l'auteur au moment de l'opération), shift, personne ou poste. Un écart contesté (passation avec réserve)
    * n'est jamais imputé : il est compté à part, « non attribué ».
    */
   async compare(
@@ -330,31 +330,33 @@ export class InvestigationService {
       const r = await this.range(client, q);
       const who = await scopeAuthors(client, auth, scope);
       const range = [r.from, r.to, who];
-      type Fact = { user_id: string; at: Date; amount: string };
+      type Fact = { user_id: string; device_id: string | null; at: Date; amount: string };
       const facts = async (sql: string) => (await client.query<Fact>(sql, range)).rows;
       const sales = await facts(
-        `SELECT created_by AS user_id, created_at AS at, total_xof AS amount FROM sales
+        `SELECT created_by AS user_id, device_id, created_at AS at, total_xof AS amount FROM sales
          WHERE created_at >= $1 AND created_at < $2 AND ${BY('created_by', 3)}`,
       );
       const reversals = await facts(
-        `SELECT created_by AS user_id, created_at AS at, total_xof AS amount FROM sale_reversals
-         WHERE created_at >= $1 AND created_at < $2 AND ${BY('created_by', 3)}`,
+        `SELECT rv.created_by AS user_id, rq.device_id, rv.created_at AS at, rv.total_xof AS amount
+         FROM sale_reversals rv LEFT JOIN sensitive_requests rq ON rq.id = rv.request_id
+         WHERE rv.created_at >= $1 AND rv.created_at < $2 AND ${BY('rv.created_by', 3)}`,
       );
       const discounts = await facts(
-        `SELECT s.created_by AS user_id, s.created_at AS at, sd.amount_xof AS amount
+        `SELECT s.created_by AS user_id, s.device_id, s.created_at AS at, sd.amount_xof AS amount
          FROM sale_discounts sd JOIN sales s ON s.id = sd.sale_id
          WHERE s.created_at >= $1 AND s.created_at < $2 AND ${BY('s.created_by', 3)}`,
       );
       const gaps = (
         await client.query<Fact & { reserved: boolean }>(
-          `SELECT responsible_user_id AS user_id, created_at AS at, gap_xof AS amount, reserved
-           FROM cash_anomalies
-           WHERE created_at >= $1 AND created_at < $2 AND ${BY('responsible_user_id', 3)}`,
+          `SELECT an.responsible_user_id AS user_id, cs.device_id, an.created_at AS at,
+                  an.gap_xof AS amount, an.reserved
+           FROM cash_anomalies an JOIN cash_sessions cs ON cs.id = an.cash_session_id
+           WHERE an.created_at >= $1 AND an.created_at < $2 AND ${BY('an.responsible_user_id', 3)}`,
           range,
         )
       ).rows;
 
-      const buckets = await this.buckets(client, by, r);
+      const buckets = await this.buckets(client, by, r, who);
       const rows = new Map<string | null, CompareRow>();
       const row = (key: string | null, name: string) => {
         let x = rows.get(key);
@@ -378,7 +380,7 @@ export class InvestigationService {
       };
       for (const b of buckets.names) row(b.key, b.name);
       const each = (f: Fact, add: (x: CompareRow, amount: number) => void) => {
-        const keys = buckets.of(f.user_id, f.at);
+        const keys = buckets.of(f);
         for (const k of keys.length ? keys : [null]) {
           add(row(k, k === null ? buckets.outside : buckets.name(k)), Number(f.amount));
         }
@@ -405,15 +407,44 @@ export class InvestigationService {
         by,
         firstDay: r.firstDay,
         lastDay: r.lastDay,
-        rows: [...rows.values()],
+        rows:
+          by === 'user' || by === 'device'
+            ? [...rows.values()].sort((x, y) => y.salesXof - x.salesXof)
+            : [...rows.values()],
         unattributedGaps: unattributed,
         generatedAt: now().toISOString(),
       };
     });
   }
 
-  /** Comment ranger une opération : par équipe de l'auteur à cet instant, ou par shift. */
-  private async buckets(client: PoolClient, by: CompareBy, r: Range) {
+  /**
+   * Comment ranger une opération : par équipe de l'auteur à cet instant, par shift, par auteur ou
+   * par poste. Les comptes désactivés et les postes retirés n'apparaissent que s'ils ont une
+   * opération dans la période.
+   */
+  private async buckets(client: PoolClient, by: CompareBy, r: Range, who: string[] | null) {
+    if (by === 'user' || by === 'device') {
+      const { rows } = await client.query<{ id: string; name: string; active: boolean }>(
+        by === 'user'
+          ? `SELECT id, full_name AS name, status = 'active' AS active FROM users
+             WHERE ${BY('id', 1)} ORDER BY full_name`
+          : `SELECT id, name, status = 'active' AND kind = 'pos' AND $1::uuid[] IS NULL AS active
+             FROM devices ORDER BY name`,
+        [who],
+      );
+      const names = new Map(rows.map((x) => [x.id, x.name]));
+      return {
+        names: rows
+          .filter((x) => x.active)
+          .map((x) => ({ key: x.id as string | null, name: x.name })),
+        outside: by === 'user' ? 'Sans auteur' : 'Sans poste',
+        name: (k: string) => names.get(k) ?? '—',
+        of: (f: { user_id: string; device_id: string | null }) => {
+          const k = by === 'user' ? f.user_id : f.device_id;
+          return k ? [k] : [];
+        },
+      };
+    }
     if (by === 'group') {
       const groups = (
         await client.query<{ id: string; name: string }>(
@@ -433,7 +464,7 @@ export class InvestigationService {
         names: groups.map((g) => ({ key: g.id as string | null, name: g.name })),
         outside: 'Sans équipe',
         name: (k: string) => names.get(k) ?? '—',
-        of: (user: string, at: Date) => [
+        of: ({ user_id: user, at }: { user_id: string; at: Date }) => [
           ...new Set(
             members
               .filter(
@@ -456,7 +487,7 @@ export class InvestigationService {
       names: names.map((n) => ({ key: n as string | null, name: n })),
       outside: 'Hors shift',
       name: (k: string) => k,
-      of: (_user: string, at: Date) =>
+      of: ({ at }: { at: Date }) =>
         periods.filter((x) => at >= x.from && at < x.to).map((x) => x.name),
     };
   }

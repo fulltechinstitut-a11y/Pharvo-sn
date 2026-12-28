@@ -151,10 +151,18 @@ describe('investigation', () => {
 
   it('compare les équipes et montre les écarts contestés à part', async () => {
     const urls = setup();
-    fireEvent.click(screen.getByRole('tab', { name: 'Comparatif équipes / shifts' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Comparatif' }));
     expect(await screen.findByText('Équipe du matin')).toBeTruthy();
-    expect(screen.getByText(/non attribués à une équipe/)).toBeTruthy();
+    expect(screen.getByText(/non attribués/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Regrouper par'), { target: { value: 'shift' } });
     await waitFor(() => expect(urls.some((u) => u.includes('by=shift'))).toBe(true));
+    for (const [label, by] of [
+      ['Personne', 'user'],
+      ['Poste', 'device'],
+    ] as const) {
+      expect(screen.getByRole('option', { name: label })).toBeTruthy();
+      fireEvent.change(screen.getByLabelText('Regrouper par'), { target: { value: by } });
+      await waitFor(() => expect(urls.some((u) => u.includes(`by=${by}`))).toBe(true));
+    }
   });
 });

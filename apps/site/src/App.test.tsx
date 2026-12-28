@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 import { DEV_TEAM, MODULES } from './content';
+import { PLANS } from './pricing';
 
 describe('Site vitrine', () => {
   afterEach(cleanup);
@@ -41,7 +42,11 @@ describe('Site vitrine', () => {
 
   it('signale les fonctionnalités en développement et propose la candidature pionnière', () => {
     render(<App />);
-    expect(screen.getAllByText('Bientôt').length).toBeGreaterThan(5);
+    expect(screen.getAllByText('Bientôt').length).toBeGreaterThan(0);
+    // Seules les fonctions multi-officines du forfait RÉSEAU restent à livrer.
+    expect(
+      PLANS.flatMap((p) => p.features.filter((f) => f.status === 'soon').map(() => p.id)),
+    ).toEqual(['reseau', 'reseau', 'reseau']);
     const form = screen.getByRole('form', { name: 'Candidature officine pionnière' });
     expect(form).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Choisir GARDE' }).getAttribute('href')).toMatch(

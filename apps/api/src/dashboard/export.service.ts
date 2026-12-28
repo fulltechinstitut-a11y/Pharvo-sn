@@ -5,6 +5,7 @@ import {
   EXPORT_MIME,
   exportFileName,
   exportMetadata,
+  COMPARE_LABELS,
   INDICATORS,
   INVESTIGATION_PRESET_LABELS,
   PAYMENT_METHOD_LABELS,
@@ -109,9 +110,9 @@ export class ExportService {
   ): Promise<ExportFile> {
     const r = await this.investigation.compare(auth, scope, by, q);
     const table: ExportTable = {
-      title: by === 'group' ? 'Comparatif par équipe' : 'Comparatif par shift',
+      title: `Comparatif par ${COMPARE_LABELS[by].label.toLowerCase()}`,
       columns: [
-        { key: 'name', label: by === 'group' ? 'Équipe' : 'Shift', type: 'text' },
+        { key: 'name', label: COMPARE_LABELS[by].label, type: 'text' },
         { key: 'salesCount', label: 'Ventes', type: 'number' },
         { key: 'salesXof', label: 'Ventes (F CFA)', type: 'money' },
         { key: 'reversalsCount', label: 'Annulations et retours', type: 'number' },
@@ -127,9 +128,7 @@ export class ExportService {
     };
     const notes = [
       `Écarts contestés (passation avec réserve), non attribués : ${r.unattributedGaps.count} · ${r.unattributedGaps.gapXof} F CFA`,
-      by === 'group'
-        ? 'Chaque opération compte pour l’équipe de son auteur au moment où elle a été faite'
-        : 'Chaque opération compte pour le shift pendant lequel elle a été faite',
+      COMPARE_LABELS[by].note,
     ];
     return this.finish(
       auth,
@@ -139,7 +138,7 @@ export class ExportService {
       table,
       r.firstDay,
       r.lastDay,
-      [{ label: 'Regroupement', value: by === 'group' ? 'par équipe' : 'par shift' }],
+      [{ label: 'Regroupement', value: `par ${COMPARE_LABELS[by].label.toLowerCase()}` }],
       notes,
     );
   }
