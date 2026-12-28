@@ -190,8 +190,8 @@ export const SECURITY = [
     text: 'Fini les comptes partagés. Chaque personne a son identifiant, son mot de passe ou son PIN de caisse, et ses droits.',
   },
   {
-    title: 'Double authentification',
-    text: 'Le titulaire et les accès sensibles sont protégés par un code à usage unique sur téléphone.',
+    title: 'Connexion protégée',
+    text: 'Cinq mots de passe erronés bloquent le compte quinze minutes, et chaque connexion est inscrite au journal des accès.',
   },
   {
     title: 'Postes enregistrés',
@@ -247,7 +247,7 @@ export const FAQ = [
   },
   {
     q: 'Comment mes données sont-elles protégées ?',
-    a: 'Les données de chaque officine sont isolées au niveau de la base de données. Les accès sont nominatifs, le titulaire est protégé par une double authentification, seuls les appareils autorisés peuvent se connecter, et chaque opération est inscrite dans un journal infalsifiable.',
+    a: 'Les données de chaque officine sont isolées au niveau de la base de données. Les accès sont nominatifs, un compte se bloque après cinq mots de passe erronés, seuls les appareils autorisés peuvent se connecter, et chaque opération est inscrite dans un journal infalsifiable.',
   },
   {
     q: 'Puis-je récupérer mes données si je quitte PHARVO ?',

@@ -45,8 +45,8 @@ export function DevicesScreen() {
       />
       <Notice>
         <strong>Ajouter un appareil, c'est simple :</strong> ouvrez PHARVO sur le nouveau téléphone,
-        la nouvelle tablette ou le nouvel ordinateur, puis le titulaire saisit son e-mail, son mot
-        de passe et son code à 6 chiffres. L'appareil apparaît ensuite dans cette liste.
+        la nouvelle tablette ou le nouvel ordinateur, puis le titulaire saisit son e-mail et son mot
+        de passe. L'appareil apparaît ensuite dans cette liste.
       </Notice>
       <ErrorBox error={devices.error} />
       <div className="mt-4 space-y-2 md:hidden">

@@ -31,6 +31,7 @@ import {
   MFA_PENDING_TTL_MS,
   SESSION_IDLE_MS,
   SESSION_TTL_MS,
+  ownerCodeRequired,
   type AuthContext,
   type LoginResult,
   type MfaState,
@@ -109,14 +110,19 @@ export class AuthService {
   // --- Ajout d'un appareil par le titulaire -----------------------------------------------
 
   /**
-   * Ajoute l'appareil utilisé au moyen du compte du titulaire : son identifiant, son mot de passe
-   * et le code de son application d'authentification. Remplace la recopie des codes du poste.
-   * Réservé au titulaire dont la double authentification est active : un mot de passe seul ne
-   * suffit jamais à faire entrer un nouvel appareil. Pour un appareil de back-office, la session
-   * du titulaire est ouverte dans la foulée (code déjà vérifié).
+   * Ajoute l'appareil utilisé au moyen du compte du titulaire : son e-mail (ou identifiant) et son
+   * mot de passe, plus le code de son application si `ownerCodeRequired`. Remplace la recopie des
+   * codes du poste. Pour un appareil de back-office, la session du titulaire est ouverte dans la
+   * foulée.
    */
   async enrollDevice(
-    input: { login: string; password: string; code: string; deviceName: string; kind: DeviceKind },
+    input: {
+      login: string;
+      password: string;
+      code?: string | undefined;
+      deviceName: string;
+      kind: DeviceKind;
+    },
     meta: RequestMeta,
   ): Promise<{ device: DeviceView; secret: string; session: LoginResult | null }> {
     const login = input.login.trim().toLowerCase();
@@ -189,22 +195,34 @@ export class AuthService {
         const user = await this.getUserForUpdate(client, matched.id);
         if (lockedNow(user)) return fail('locked', locked());
         if (user.status !== 'active') return fail(`status_${user.status}`, INVALID_CREDENTIALS());
-        if (!user.mfa_enabled_at || !user.mfa_secret_enc) {
-          return fail(
-            'mfa_not_enrolled',
-            new ForbiddenError(
-              "Activez d'abord la double authentification depuis votre premier poste, puis recommencez",
-            ),
-          );
-        }
         const lastStep = user.mfa_last_step === null ? null : Number(user.mfa_last_step);
-        const step = verifyTotp(decryptSecret(user.mfa_secret_enc), input.code, lastStep);
-        if (step === null) {
-          await this.registerFailure(client, user);
-          return fail(
-            'bad_mfa_code',
-            new UnauthorizedError('Code de vérification invalide', 'invalid_mfa_code'),
-          );
+        let step = lastStep;
+        if (ownerCodeRequired()) {
+          if (!user.mfa_enabled_at || !user.mfa_secret_enc) {
+            return fail(
+              'mfa_not_enrolled',
+              new ForbiddenError(
+                "Activez d'abord la double authentification depuis votre premier poste, puis recommencez",
+              ),
+            );
+          }
+          if (!input.code) {
+            return fail(
+              'mfa_code_missing',
+              new NewDeviceError(
+                'Saisissez le code à 6 chiffres de votre application d’authentification',
+                'mfa_code_required',
+              ),
+            );
+          }
+          step = verifyTotp(decryptSecret(user.mfa_secret_enc), input.code, lastStep);
+          if (step === null) {
+            await this.registerFailure(client, user);
+            return fail(
+              'bad_mfa_code',
+              new UnauthorizedError('Code de vérification invalide', 'invalid_mfa_code'),
+            );
+          }
         }
         await client.query(
           'UPDATE users SET failed_attempts = 0, locked_until = NULL, mfa_last_step = $2 WHERE id = $1',
@@ -238,7 +256,9 @@ export class AuthService {
             ],
           );
           sessionId = rows[0]!.id;
-          await this.trustDeviceWith(client, tenantId, user.id, created.device.id);
+          if (ownerCodeRequired()) {
+            await this.trustDeviceWith(client, tenantId, user.id, created.device.id);
+          }
           session = {
             token,
             expiresAt: expiresAt.toISOString(),
@@ -288,8 +308,8 @@ export class AuthService {
   /**
    * Connexion par e-mail et mot de passe (ADR-0032). L'adresse vérifiée désigne le compte et donc
    * l'officine ; l'appareil, s'il est déjà connu, est présenté sans rien demander. Sur un appareil
-   * inconnu, un mot de passe seul ne suffit jamais : le titulaire donne son code à 6 chiffres
-   * (`enrollDevice`), un employé demande au titulaire d'ajouter l'appareil.
+   * inconnu, la réponse `new_device` mène le titulaire à `enrollDevice` ; un employé demande au
+   * titulaire d'ajouter l'appareil.
    */
   async loginWithEmail(
     input: {
@@ -420,9 +440,7 @@ export class AuthService {
         if (method === 'pin' && user.is_owner) {
           return fail(
             'pin_not_allowed_for_owner',
-            new ForbiddenError(
-              'Le titulaire se connecte par mot de passe et double authentification',
-            ),
+            new ForbiddenError('Le titulaire se connecte par mot de passe'),
           );
         }
         if (method === 'pin' && device?.kind !== 'pos') {
@@ -437,13 +455,8 @@ export class AuthService {
           [user.id],
         );
         if (!deviceId) {
-          if (user.is_owner && user.mfa_enabled_at) {
-            return fail(
-              'new_device',
-              new NewDeviceError(
-                'Nouvel appareil : saisissez le code à 6 chiffres de votre application d’authentification',
-              ),
-            );
+          if (user.is_owner && (user.mfa_enabled_at || !ownerCodeRequired())) {
+            return fail('new_device', new NewDeviceError('Nouvel appareil à ajouter'));
           }
           return fail(
             'unknown_device',
@@ -467,8 +480,8 @@ export class AuthService {
 
   /**
    * Ouvre une session pour une personne déjà vérifiée par l'appelant, dans sa transaction. Le
-   * titulaire doit encore donner son code, sauf sur un appareil où il l'a fait depuis moins de
-   * 30 jours.
+   * titulaire doit encore donner son code si `ownerCodeRequired`, sauf sur un appareil où il l'a
+   * fait depuis moins de 30 jours.
    */
   async openSessionWith(
     client: PoolClient,
@@ -481,7 +494,7 @@ export class AuthService {
     const user = await this.getUser(client, userId);
     const now = Date.now();
     const trusted =
-      user.is_owner && user.mfa_enabled_at !== null
+      ownerCodeRequired() && user.is_owner && user.mfa_enabled_at !== null
         ? Boolean(
             (
               await client.query(
@@ -493,7 +506,11 @@ export class AuthService {
           )
         : false;
     const mfa: MfaState =
-      !user.is_owner || trusted ? 'none' : user.mfa_enabled_at ? 'required' : 'enrollment_required';
+      !ownerCodeRequired() || !user.is_owner || trusted
+        ? 'none'
+        : user.mfa_enabled_at
+          ? 'required'
+          : 'enrollment_required';
     const ttl = {
       none: SESSION_TTL_MS,
       required: MFA_PENDING_TTL_MS,
@@ -666,7 +683,7 @@ export class AuthService {
             sessionId: located.id,
             deviceId: s.device_id,
             isOwner: s.is_owner,
-            mfaVerified: s.mfa_verified,
+            mfaVerified: s.mfa_verified || !ownerCodeRequired(),
             mfaEnrolled: s.mfa_enabled_at !== null,
             passwordChangeRequired: s.must_change_password && s.device_kind === 'backoffice',
           },

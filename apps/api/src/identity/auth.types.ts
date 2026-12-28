@@ -18,6 +18,12 @@ export interface RequestMeta {
   ip: string | null;
 }
 
+/**
+ * Code à 6 chiffres du titulaire (ADR-0033) : désactivé, sauf si `OWNER_MFA=required`. Ne concerne
+ * pas l'espace d'administration PHARVO, où le code reste toujours exigé.
+ */
+export const ownerCodeRequired = (): boolean => process.env.OWNER_MFA === 'required';
+
 export type MfaState = 'none' | 'required' | 'enrollment_required';
 
 export interface LoginResult {

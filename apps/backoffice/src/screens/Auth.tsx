@@ -127,9 +127,9 @@ function DeviceCodesForm({ onDone, onBack }: { onDone: () => void; onBack: () =>
 }
 
 /**
- * Connexion (ADR-0032) : e-mail et mot de passe. L'appareil est reconnu sans rien demander ; sur un
- * nouvel appareil, le titulaire ajoute le code à 6 chiffres de son application. L'ancien
- * identifiant reste accepté dans le même champ.
+ * Connexion (ADR-0032, ADR-0033) : e-mail et mot de passe. Un nouvel appareil est ajouté tout seul
+ * quand le titulaire s'y connecte ; le code à 6 chiffres n'est demandé que si le serveur l'exige.
+ * L'ancien identifiant reste accepté dans le même champ.
  */
 export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const [step, setStep] = useState<'credentials' | 'code' | 'device_codes'>('credentials');
@@ -140,18 +140,46 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
   const { busy, error, setError, run } = useAction();
   const id = login.trim().toLowerCase();
 
-  const askCode = () => {
-    setCode('');
-    setError(null);
-    setStep('code');
+  /** Ajoute cet appareil avec le compte du titulaire et ouvre sa session. */
+  const enroll = async (withCode?: string) => {
+    const r = await post<{
+      device: { id: string };
+      secret: string;
+      session: LoginResult | null;
+    }>('/auth/enroll-device', {
+      login: id,
+      password,
+      ...(withCode ? { code: withCode } : {}),
+      deviceName: deviceName.trim(),
+      kind: 'backoffice',
+    });
+    deviceStore.set({ id: r.device.id, secret: r.secret });
+    if (r.session) tokenStore.set(r.session.token);
+    onLoggedIn();
+  };
+
+  const enrollWithoutCode = async () => {
+    try {
+      await enroll();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'mfa_code_required') {
+        setCode('');
+        return setStep('code');
+      }
+      if (err instanceof ApiError && err.code === 'invalid_credentials')
+        throw new Error(
+          'Identifiants invalides. Employé sur un nouvel appareil ? Le titulaire doit d’abord s’y connecter une fois.',
+        );
+      throw err;
+    }
   };
 
   const submitCredentials = (e: FormEvent) => {
     e.preventDefault();
     const device = deviceStore.get();
     const withEmail = id.includes('@');
-    if (!withEmail && !device) return askCode();
     void run(async () => {
+      if (!withEmail && !device) return enrollWithoutCode();
       try {
         const known = device ? { deviceId: device.id, deviceSecret: device.secret } : {};
         const r = withEmail
@@ -160,11 +188,11 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
         tokenStore.set(r.token);
         onLoggedIn();
       } catch (err) {
-        if (err instanceof ApiError && err.code === 'new_device') return askCode();
+        if (err instanceof ApiError && err.code === 'new_device') return enrollWithoutCode();
         if (err instanceof ApiError && err.code === 'device_not_authorized' && !withEmail) {
           // Appareil retiré par le titulaire : on repart comme sur un nouvel appareil.
           deviceStore.clear();
-          return askCode();
+          return enrollWithoutCode();
         }
         throw err;
       }
@@ -173,22 +201,7 @@ export function Login({ onLoggedIn }: { onLoggedIn: () => void }) {
 
   const submitCode = (e: FormEvent) => {
     e.preventDefault();
-    void run(async () => {
-      const r = await post<{
-        device: { id: string };
-        secret: string;
-        session: LoginResult | null;
-      }>('/auth/enroll-device', {
-        login: id,
-        password,
-        code,
-        deviceName: deviceName.trim(),
-        kind: 'backoffice',
-      });
-      deviceStore.set({ id: r.device.id, secret: r.secret });
-      if (r.session) tokenStore.set(r.session.token);
-      onLoggedIn();
-    });
+    void run(() => enroll(code));
   };
 
   if (step === 'device_codes') {

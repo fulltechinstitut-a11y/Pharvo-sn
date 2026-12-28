@@ -86,13 +86,7 @@ export function UsersScreen() {
                 <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge>
               </td>
               <td className="px-4 py-3 text-xs text-slate-600">
-                {u.isOwner
-                  ? u.mfaEnabled
-                    ? 'MFA activée'
-                    : 'MFA à activer'
-                  : u.hasPin
-                    ? 'PIN défini'
-                    : 'Sans PIN'}
+                {u.isOwner ? 'Mot de passe' : u.hasPin ? 'PIN défini' : 'Sans PIN'}
               </td>
               <td className="px-4 py-3 text-xs text-slate-500">{formatDate(u.createdAt)}</td>
               <td className="px-4 py-3 text-right">

@@ -5,7 +5,12 @@ import { DatabaseService } from '../database/database.service';
 import { backofficeLink, MailService } from '../mail/mail.service';
 import { AccessLogService } from './access-log.service';
 import { AuthService } from './auth.service';
-import type { AuthContext, LoginResult, RequestMeta } from './auth.types';
+import {
+  ownerCodeRequired,
+  type AuthContext,
+  type LoginResult,
+  type RequestMeta,
+} from './auth.types';
 import { DevicesService } from './devices.service';
 import { revokeUserSessions } from './governance';
 import { assertPasswordPolicy, hashSecret } from './secrets';
@@ -162,7 +167,7 @@ export class AccountService {
 
   /**
    * Remplace le mot de passe : toutes les sessions sont fermées et les appareils devront redonner
-   * le code à 6 chiffres. Un titulaire qui n'a pas encore activé ce code (activation abandonnée)
+   * le code à 6 chiffres s'il est exigé. Dans ce cas seulement, un titulaire qui n'a pas encore activé ce code (activation abandonnée)
    * n'a aucun autre moyen d'entrer : l'appareil est alors ajouté et mené à cette étape.
    */
   async confirmReset(
@@ -198,7 +203,7 @@ export class AccountService {
           ip: meta.ip,
           detail: { revokedSessions: revoked },
         });
-        if (!user.is_owner || user.mfa_enabled_at) return null;
+        if (!ownerCodeRequired() || !user.is_owner || user.mfa_enabled_at) return null;
         const id = randomUUID();
         const { secret } = await this.devices.registerWith(
           c,
