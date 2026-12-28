@@ -4,6 +4,7 @@ import { decryptSecret, encryptSecret, randomToken, sha256Hex } from '../common/
 import {
   AccountLockedError,
   ConflictError,
+  NotFoundError,
   UnauthorizedError,
   ValidationError,
 } from '../common/errors';
@@ -102,6 +103,45 @@ export class PlatformAuthService {
       await this.audit(client, null, 'admin.created', rows[0]!.id, { email }, null);
     });
     return { temporaryPassword };
+  }
+
+  /**
+   * Mot de passe oublié d'un administrateur : réservé à qui a l'accès direct à la base (script).
+   * Ferme ses sessions. La double authentification reste exigée, sauf téléphone perdu.
+   * Sans adresse, vise le seul compte actif ; s'il y en a plusieurs, l'adresse est obligatoire.
+   */
+  async resetAdmin(
+    email: string | null,
+    newPhone = false,
+  ): Promise<{ email: string; temporaryPassword: string }> {
+    const temporaryPassword = `${randomToken(12)}A7`;
+    const hash = await hashSecret(temporaryPassword);
+    const target = await this.db.withPlatform(async (client) => {
+      const { rows } = await client.query<{ id: string; email: string }>(
+        `SELECT id, email FROM platform_admins
+         WHERE status = 'active' AND ($1::text IS NULL OR email = $1) FOR UPDATE`,
+        [email?.trim().toLowerCase() ?? null],
+      );
+      if (!rows.length) throw new NotFoundError('Aucun compte actif pour cette adresse');
+      if (rows.length > 1) throw new ConflictError('Plusieurs comptes : précisez --email');
+      const admin = rows[0]!;
+      await client.query(
+        `UPDATE platform_admins SET password_hash = $2, must_change_password = true,
+           failed_attempts = 0, locked_until = NULL,
+           mfa_secret_enc = CASE WHEN $3 THEN NULL ELSE mfa_secret_enc END,
+           mfa_enabled_at = CASE WHEN $3 THEN NULL ELSE mfa_enabled_at END,
+           mfa_last_step = CASE WHEN $3 THEN NULL ELSE mfa_last_step END
+         WHERE id = $1`,
+        [admin.id, hash, newPhone],
+      );
+      await client.query(
+        'UPDATE platform_sessions SET revoked_at = $2 WHERE admin_id = $1 AND revoked_at IS NULL',
+        [admin.id, new Date(Date.now())],
+      );
+      await this.audit(client, null, 'admin.password_reset', admin.id, { newPhone }, null);
+      return admin;
+    });
+    return { email: target.email, temporaryPassword };
   }
 
   async login(email: string, password: string, meta: RequestMeta): Promise<PlatformLoginResult> {

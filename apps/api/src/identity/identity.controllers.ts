@@ -59,7 +59,7 @@ export class AuthController {
     return this.auth.loginWithEmail(input, meta);
   }
 
-  /** Ajout d'un appareil avec le compte du titulaire (identifiant, mot de passe, code MFA). */
+  /** Ajout d'un appareil avec le compte du titulaire (e-mail, mot de passe, code s'il est exigé). */
   @Public()
   @Post('enroll-device')
   @HttpCode(200)
@@ -70,7 +70,10 @@ export class AuthController {
           /** Adresse e-mail vérifiée, ou ancien identifiant. */
           login: z.string().trim().min(1).max(120),
           password: z.string().min(1).max(200),
-          code: z.string().regex(/^[0-9]{6}$/, 'Code à 6 chiffres'),
+          code: z
+            .string()
+            .regex(/^[0-9]{6}$/, 'Code à 6 chiffres')
+            .optional(),
           deviceName: z.string().trim().min(2).max(60),
           kind: z.enum(['pos', 'backoffice']),
         })

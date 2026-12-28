@@ -72,8 +72,10 @@ export async function openSession(
   });
   tokenStore.set(r.token);
   // Empreinte du code pour pouvoir rouvrir la session sans Internet (jamais le code lui-même).
-  // Pas pour un compte à double authentification : hors-ligne, le second facteur manquerait.
-  if (r.mfa === 'none') await rememberOfflineLogin(r.user, method, secret).catch(() => undefined);
+  // Jamais pour le titulaire : son mot de passe ouvre aussi le back-office, même son empreinte ne
+  // reste pas sur un poste de caisse.
+  if (r.mfa === 'none' && !r.user.isOwner)
+    await rememberOfflineLogin(r.user, method, secret).catch(() => undefined);
   return r;
 }
 

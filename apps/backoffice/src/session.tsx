@@ -78,8 +78,9 @@ export function useAuth() {
     if (!tokenStore.get()) return setState({ status: 'anonymous' });
     try {
       const me = await get<Me>('/auth/me');
-      if (me.isOwner && !me.mfaEnrolled) return setState({ status: 'mfa_enrollment', me });
-      if (me.isOwner && !me.mfaVerified) return setState({ status: 'mfa_verify', me });
+      // Le serveur décide si le code à 6 chiffres est exigé (ADR-0033).
+      if (me.isOwner && !me.mfaVerified)
+        return setState({ status: me.mfaEnrolled ? 'mfa_verify' : 'mfa_enrollment', me });
       if (me.mustChangePassword) return setState({ status: 'password_change', me });
       const permissions = await get<EffectivePermissions>('/auth/permissions');
       setState({ status: 'ready', me, permissions });

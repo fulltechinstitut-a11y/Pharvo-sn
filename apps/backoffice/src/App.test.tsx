@@ -49,6 +49,10 @@ describe('Back-office App', () => {
         return new Response(JSON.stringify({ code: 'new_device', message: 'Nouvel appareil' }), {
           status: 403,
         });
+      if (url.includes('/auth/enroll-device') && !String(init?.body).includes('"code"'))
+        return new Response(JSON.stringify({ code: 'mfa_code_required', message: 'Code' }), {
+          status: 403,
+        });
       if (url.includes('/auth/enroll-device'))
         return new Response(
           JSON.stringify({
@@ -98,7 +102,8 @@ describe('Back-office App', () => {
       }),
     );
     expect(sent[0]).toEqual({ email: 'fatou@exemple.sn', password: 'Secret2026x' });
-    expect(sent[1]).toMatchObject({
+    expect(sent[1]).not.toHaveProperty('code');
+    expect(sent[2]).toMatchObject({
       login: 'fatou@exemple.sn',
       code: '123456',
       deviceName: 'Ordinateur du bureau',
@@ -106,6 +111,35 @@ describe('Back-office App', () => {
     expect(await screen.findByRole('button', { name: 'Postes (appareils)' })).toBeTruthy();
     // Compte sans adresse : on propose de l'ajouter, sans bloquer.
     expect(screen.getByRole('button', { name: 'Ajouter mon adresse' })).toBeTruthy();
+  });
+
+  it('nouvel appareil sans code exigé : e-mail et mot de passe suffisent (ADR-0033)', async () => {
+    const owner = { ...cashier, isOwner: true, mfaEnrolled: false, mfaVerified: true };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const json = (body: unknown, status = 200) =>
+          new Response(JSON.stringify(body), { status });
+        if (url.includes('/auth/email-login'))
+          return json({ code: 'new_device', message: '' }, 403);
+        if (url.includes('/auth/enroll-device'))
+          return json({
+            device: { id: DEVICE.id },
+            secret: 'secret-genere',
+            session: { token: 'jeton-titulaire', mfa: 'none' },
+          });
+        if (url.includes('/auth/me')) return json(owner);
+        if (url.includes('/auth/permissions'))
+          return json({ isOwner: true, roles: [], activeGroups: [], permissions: [] });
+        return json([]);
+      }),
+    );
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText(/^E-mail/), { target: { value: 'a@b.sn' } });
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'Secret2026x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }));
+    expect(await screen.findByRole('button', { name: 'Postes (appareils)' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('pharvo.device')!).secret).toBe('secret-genere');
   });
 
   it('propose un nom d’appareil reconnaissable', () => {

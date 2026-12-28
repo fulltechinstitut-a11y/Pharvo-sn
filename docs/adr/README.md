@@ -37,4 +37,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0030](0030-sauvegarde-restauration.md)       | Sauvegarde chiffrée et restauration par officine (3e lot du S12)              | proposée                            |
 | [0031](0031-rayons-coordonnees.md)            | Rayons et emplacements, coordonnées publiques administrables                  | proposée                            |
 | [0032](0032-acces-simplifie.md)               | Inscription, activation et connexion simplifiées                              | proposée                            |
+| [0033](0033-titulaire-sans-code.md)           | Titulaire : e-mail et mot de passe, sans code à 6 chiffres                    | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                             | à décider après prototype (phase 1) |

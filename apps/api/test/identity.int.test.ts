@@ -79,6 +79,7 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
   }
 
   beforeAll(async () => {
+    vi.stubEnv('OWNER_MFA', 'required');
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());
@@ -96,6 +97,7 @@ describe.skipIf(!hasDb)('identité, sessions et MFA (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await app?.close();
   });

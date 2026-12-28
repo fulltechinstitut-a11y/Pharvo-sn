@@ -31,8 +31,8 @@ import { CashMovementDialog } from './CashMovement';
 import { PaymentCorrectionDialog } from './PaymentCorrection';
 
 /**
- * Première ouverture : le titulaire ajoute ce poste de caisse avec SON identifiant, son mot de
- * passe et son code à 6 chiffres. Les codes d'un poste préparé à l'avance restent possibles.
+ * Première ouverture : le titulaire ajoute ce poste de caisse avec son e-mail et son mot de
+ * passe (et son code à 6 chiffres, si le serveur l'exige). Les codes d'un poste préparé à l'avance restent possibles.
  */
 export function DeviceSetup({ onDone }: { onDone: () => void }) {
   const [withCodes, setWithCodes] = useState(false);
@@ -47,20 +47,26 @@ function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCode
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
+  const [codeAsked, setCodeAsked] = useState(false);
   const [name, setName] = useState('Caisse 1');
   const { busy, error, run } = useAction();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const r = await post<{ device: { id: string }; secret: string }>('/auth/enroll-device', {
-        login: login.trim(),
-        password,
-        code,
-        deviceName: name.trim(),
-        kind: 'pos',
-      });
-      deviceStore.set({ id: r.device.id, secret: r.secret });
-      onDone();
+      try {
+        const r = await post<{ device: { id: string }; secret: string }>('/auth/enroll-device', {
+          login: login.trim(),
+          password,
+          ...(codeAsked ? { code } : {}),
+          deviceName: name.trim(),
+          kind: 'pos',
+        });
+        deviceStore.set({ id: r.device.id, secret: r.secret });
+        onDone();
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 'mfa_code_required') setCodeAsked(true);
+        throw err;
+      }
     });
   };
   const field = (label: string, input: ReactNode, hint?: string) => (
@@ -73,21 +79,21 @@ function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCode
   return (
     <Panel
       title="Ajouter ce poste de caisse"
-      subtitle="À faire une seule fois. Le titulaire se connecte avec SON identifiant : la caisse est alors ajoutée à la pharmacie. Ensuite, chaque caissier se connecte avec son propre identifiant."
+      subtitle="À faire une seule fois. Le titulaire se connecte avec son e-mail et son mot de passe : la caisse est alors ajoutée à la pharmacie. Ensuite, chaque caissier se connecte avec son propre identifiant."
     >
       <form onSubmit={submit} className="space-y-4">
         {field(
-          'Identifiant du titulaire',
+          'E-mail du titulaire',
           <input
             className={inputClass}
             value={login}
             onChange={(e) => setLogin(e.target.value)}
-            placeholder="ex. fatou.sarr"
             autoCapitalize="none"
             autoComplete="username"
             required
             autoFocus
           />,
+          'Pas encore d’e-mail sur votre compte ? Saisissez votre identifiant.',
         )}
         {field(
           'Mot de passe',
@@ -101,20 +107,21 @@ function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCode
             required
           />,
         )}
-        {field(
-          'Code à 6 chiffres',
-          <input
-            className={`${inputClass} font-mono tracking-[0.3em]`}
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/D/g, ''))}
-            placeholder="123456"
-            required
-          />,
-          "Affiché dans votre application d'authentification.",
-        )}
+        {codeAsked &&
+          field(
+            'Code à 6 chiffres',
+            <input
+              className={`${inputClass} font-mono tracking-[0.3em]`}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+              placeholder="123456"
+              required
+            />,
+            "Affiché dans votre application d'authentification.",
+          )}
         {field(
           'Nom de cette caisse',
           <input
@@ -130,7 +137,11 @@ function OwnerEnrollForm({ onDone, onUseCodes }: { onDone: () => void; onUseCode
           type="submit"
           className="w-full"
           disabled={
-            busy || !login.trim() || !password || code.length !== 6 || name.trim().length < 2
+            busy ||
+            !login.trim() ||
+            !password ||
+            (codeAsked && code.length !== 6) ||
+            name.trim().length < 2
           }
         >
           {busy ? 'Ajout en cours…' : 'Ajouter ce poste de caisse'}

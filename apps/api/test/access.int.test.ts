@@ -153,6 +153,7 @@ describe.skipIf(!hasDb)('parcours d’accès simplifié (PostgreSQL)', () => {
     });
 
   beforeAll(async () => {
+    vi.stubEnv('OWNER_MFA', 'required');
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset);
     vi.stubEnv('EMAIL_PROVIDER', 'console');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -184,6 +185,7 @@ describe.skipIf(!hasDb)('parcours d’accès simplifié (PostgreSQL)', () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     await app?.close();
@@ -501,6 +503,107 @@ describe.skipIf(!hasDb)('parcours d’accès simplifié (PostgreSQL)', () => {
       );
       const r = await call('POST', '/auth/email/confirm', { token: tokenFor(p.email) });
       expect(r.status).toBe(409);
+    });
+  });
+
+  describe('titulaire sans code à 6 chiffres (ADR-0033, réglage par défaut)', () => {
+    const enroll = (login: string, password = PASSWORD, kind = 'backoffice') =>
+      call('POST', '/auth/enroll-device', { login, password, deviceName: 'Appareil', kind });
+    beforeAll(() => vi.stubEnv('OWNER_MFA', ''));
+    afterAll(() => vi.stubEnv('OWNER_MFA', 'required'));
+
+    it('activation, puis e-mail et mot de passe sur tout appareil, caisse comprise', async () => {
+      const id = await request('simple');
+      await decide(id, 'approve');
+      const mail = address('simple');
+      const opened = await call('POST', '/activation', activation(tokenFor(mail)));
+      const { session } = opened.body as unknown as Access;
+      expect(session.mfa).toBe('none');
+      expect((await call('GET', '/users', undefined, session.token)).status).toBe(200);
+      expect((await call('GET', '/auth/me', undefined, session.token)).body.mfaVerified).toBe(true);
+
+      expect((await emailLogin(mail)).body.code).toBe('new_device');
+      const added = await enroll(mail);
+      expect(added.status).toBe(200);
+      const token = (added.body.session as { token: string }).token;
+      expect((await call('GET', '/users', undefined, token)).status).toBe(200);
+      const device = {
+        id: (added.body.device as { id: string }).id,
+        secret: added.body.secret as string,
+      };
+      expect((await emailLogin(mail, PASSWORD, device)).body.mfa).toBe('none');
+      const till = await enroll(mail, PASSWORD, 'pos');
+      expect(till.status).toBe(200);
+      expect(till.body.session).toBeNull();
+    });
+
+    it('un compte qui avait activé le code n’en a plus besoin', async () => {
+      vi.stubEnv('OWNER_MFA', 'required');
+      const p = await openPharmacy('code-inutile');
+      expect((await enroll(p.email)).body.code).toBe('mfa_code_required');
+      vi.stubEnv('OWNER_MFA', '');
+      expect((await enroll(p.email)).status).toBe(200);
+      expect((await emailLogin(p.email, PASSWORD, p.device)).body.mfa).toBe('none');
+    });
+
+    it('le mot de passe reste vérifié : cinq erreurs bloquent le compte', async () => {
+      const id = await request('essais');
+      await decide(id, 'approve');
+      const mail = address('essais');
+      await call('POST', '/activation', activation(tokenFor(mail)));
+      for (let i = 0; i < 5; i++) expect((await enroll(mail, 'Mauvais-2026-x')).status).toBe(401);
+      expect((await enroll(mail)).status).toBe(423);
+    });
+
+    it('mot de passe oublié : ferme les sessions, puis connexion avec le nouveau', async () => {
+      const id = await request('oubli-simple');
+      await decide(id, 'approve');
+      const mail = address('oubli-simple');
+      const opened = await call('POST', '/activation', activation(tokenFor(mail)));
+      const old = (opened.body as unknown as Access).session.token;
+      await call('POST', '/auth/password-reset', { email: mail });
+      const reset = await call('POST', '/auth/password-reset/confirm', {
+        token: tokenFor(mail),
+        password: 'Nouveau-2026-x',
+        deviceName: 'Téléphone',
+      });
+      expect(reset.body.access).toBeNull();
+      expect((await call('GET', '/users', undefined, old)).status).toBe(401);
+      expect((await enroll(mail)).status).toBe(401);
+      expect((await enroll(mail, 'Nouveau-2026-x')).status).toBe(200);
+    });
+  });
+
+  describe('mot de passe administrateur oublié', () => {
+    const login = (password: string) =>
+      call('POST', '/platform/auth/login', { email: adminEmail, password });
+    const reset = (newPhone?: boolean) =>
+      app.get(PlatformAuthService).resetAdmin(adminEmail.toUpperCase(), newPhone);
+
+    it('ferme les sessions, garde la double authentification et impose un nouveau choix', async () => {
+      await adminLogin();
+      expect((await call('GET', '/platform/signups', undefined, admin)).status).toBe(200);
+      const { email, temporaryPassword } = await reset();
+      expect(email).toBe(adminEmail);
+      expect((await call('GET', '/platform/signups', undefined, admin)).status).toBe(401);
+      expect((await login('Pharvo-Admin-2026')).status).toBe(401);
+
+      const r = await login(temporaryPassword);
+      expect(r.body.mfa).toBe('required');
+      const token = r.body.token as string;
+      await call('POST', '/platform/auth/mfa/verify', { code: nextTotp(adminSecret) }, token);
+      expect((await call('GET', '/platform/signups', undefined, token)).status).toBe(403);
+      const next = { current: temporaryPassword, next: 'Pharvo-Admin-2026' };
+      expect((await call('POST', '/platform/auth/password', next, token)).status).toBeLessThan(300);
+      expect((await call('GET', '/platform/signups', undefined, token)).status).toBe(200);
+    });
+
+    it('téléphone perdu : la double authentification est à refaire ; compte inconnu refusé', async () => {
+      const { temporaryPassword } = await reset(true);
+      expect((await login(temporaryPassword)).body.mfa).toBe('enrollment_required');
+      await expect(app.get(PlatformAuthService).resetAdmin('inconnu@pharvo.test')).rejects.toThrow(
+        'Aucun compte actif',
+      );
     });
   });
 

@@ -22,6 +22,7 @@ exposé à un autre domaine. Si l'adresse de l'API change, il faut modifier ces 
 | `DATABASE_SSL_CA_PEM` | Contenu du certificat « Supabase Root 2021 CA » (texte `-----BEGIN…`)                      | non    |
 | `DATABASE_POOL_MAX`   | `2`                                                                                        | non    |
 | `MFA_ENCRYPTION_KEY`  | La même clé que dans `.env` (sinon la double authentification déjà activée ne marche plus) | oui    |
+| `OWNER_MFA`           | Facultatif. `required` : code à 6 chiffres exigé du titulaire (ADR-0033)                   | non    |
 | `TZ_DISPLAY`          | `Africa/Dakar`                                                                             | non    |
 
 Ne pas définir `NODE_ENV` dans Vercel. Cette variable sert aussi pendant la construction : avec

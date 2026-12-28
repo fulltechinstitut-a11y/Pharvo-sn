@@ -6,11 +6,10 @@ caisses, stock, contrôles. Le poste de caisse sert à vendre ; le caissier a so
 
 ## 1. Premiers pas
 
-1. Une fois l'officine validée, ouvrir le lien reçu par e-mail (valable 48 heures), choisir son
-   mot de passe, puis activer la **double authentification** (application d'authentification sur
-   le téléphone). Lien perdu ou expiré : l'équipe PHARVO en renvoie un.
-2. Ensuite, se connecter avec son **e-mail** et son **mot de passe**. Le code à 6 chiffres n'est
-   demandé que sur un nouvel appareil, puis tous les 30 jours. **Mot de passe oublié ?** sur
+1. Une fois l'officine validée, ouvrir le lien reçu par e-mail (valable 48 heures), puis choisir
+   son mot de passe. Lien perdu ou expiré : l'équipe PHARVO en renvoie un.
+2. Ensuite, se connecter avec son **e-mail** et son **mot de passe**. Un nouvel
+   appareil est ajouté tout seul à la liste **Postes** ; retirer ceux qu'on ne reconnaît pas. **Mot de passe oublié ?** sur
    l'écran de connexion envoie un lien valable 1 heure.
    Compte créé avant cette version : l'identifiant marche toujours ; ajouter son adresse dans le
    menu, **Mon adresse e-mail**.
@@ -67,7 +66,8 @@ désactive, il ne se supprime pas. Le nom du rayon sert de zone d'inventaire.
 
 ## 5. Sécurité et continuité
 
-- Ne jamais partager un compte, ni son mot de passe, ni son code de double authentification.
+- Ne jamais partager un compte ni son mot de passe. Celui du titulaire ouvre toute l'officine : le
+  choisir long et ne l'utiliser nulle part ailleurs.
 - Un départ dans l'équipe : désactiver le compte le jour même.
 - Les données de l'officine sont sauvegardées chaque nuit, chiffrées. En cas de perte, la
   restauration est faite par l'exploitant (moins de 4 h) ; les postes continuent hors-ligne
