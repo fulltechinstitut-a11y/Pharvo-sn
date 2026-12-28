@@ -13,7 +13,6 @@ export type ScreenId =
   | 'cash'
   | 'customers'
   | 'day'
-  | 'anomalies'
   | 'validations'
   | 'offline'
   | 'dashboard'
@@ -74,6 +73,8 @@ export const MODULES: NavItem[] = [
     screen: 'cash',
     requires: [
       { module: 'cash_session', action: 'view' },
+      { module: 'cash_session', action: 'create' },
+      { module: 'cash_session', action: 'validate' },
       { module: 'cash_movement', action: 'view' },
       { module: 'cash_movement', action: 'validate' },
       { module: 'payment_correction', action: 'view' },
@@ -86,16 +87,6 @@ export const MODULES: NavItem[] = [
     sprint: 'S8',
     screen: 'day',
     requires: [{ module: 'cash_session', action: 'view' }],
-  },
-  {
-    label: 'Écarts de caisse',
-    sprint: 'S8',
-    screen: 'anomalies',
-    requires: [
-      { module: 'cash_session', action: 'view' },
-      { module: 'cash_session', action: 'validate' },
-      { module: 'cash_session', action: 'create' },
-    ],
   },
   {
     label: 'Clients et crédit',

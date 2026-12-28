@@ -70,6 +70,8 @@ export const openCashSessionSchema = declared(
     /** Identifiant choisi par le poste : un renvoi n'ouvre pas deux sessions. */
     clientSessionId: z.string().uuid(),
     drawerId: z.string().uuid(),
+    /** Depuis le back-office : poste de caisse où la personne va vendre (ADR-0034). */
+    deviceId: z.string().uuid().optional(),
     floatXof: amount,
   },
   'floatXof',

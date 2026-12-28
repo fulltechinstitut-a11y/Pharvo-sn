@@ -38,4 +38,5 @@ Statuts : proposée · acceptée · remplacée.
 | [0031](0031-rayons-coordonnees.md)            | Rayons et emplacements, coordonnées publiques administrables                  | proposée                            |
 | [0032](0032-acces-simplifie.md)               | Inscription, activation et connexion simplifiées                              | proposée                            |
 | [0033](0033-titulaire-sans-code.md)           | Titulaire : e-mail et mot de passe, sans code à 6 chiffres                    | proposée                            |
+| [0034](0034-caisse-depuis-le-back-office.md)  | Ouvrir et fermer sa caisse depuis le back-office                              | proposée                            |
 | —                                             | Poste de caisse : PWA ou coquille desktop (Tauri)                             | à décider après prototype (phase 1) |

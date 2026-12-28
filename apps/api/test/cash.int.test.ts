@@ -400,4 +400,48 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
     );
     expect(reopened.status).toBe(201);
   });
+
+  it('back-office : ouvre la caisse d’un poste, on y vend, puis on la ferme du back-office', async () => {
+    const post = async (name: string) => {
+      const d = await call('POST', '/devices', { name, kind: 'pos' }, owner);
+      return { id: (d.body.device as { id: string }).id, secret: d.body.secret as string };
+    };
+    const comptoir = await post('Comptoir 3');
+    const autre = await post('Comptoir 4');
+    const mine = await employee('awa.ndiaye', 'Awa Ndiaye', 'cashier', '5937');
+    const drawer = await call('POST', '/cash/drawers', { name: 'Caisse 34' }, owner);
+    const listed = (await call('GET', '/cash/devices', undefined, mine)).body as unknown as {
+      id: string;
+      name: string;
+    }[];
+    expect(listed.map((d) => d.id)).toEqual(expect.arrayContaining([comptoir.id, autre.id]));
+    expect(listed.map((d) => d.id)).not.toContain(a.device.id);
+
+    const open = (token: string, deviceId: string) =>
+      call(
+        'POST',
+        '/cash/sessions',
+        { clientSessionId: randomUUID(), drawerId: drawer.body.id, deviceId, floatXof: 10_000 },
+        token,
+      );
+    const atPost = await loginOn(comptoir, 'awa.ndiaye');
+    const atOther = await loginOn(autre, 'awa.ndiaye');
+    expect((await open(mine, randomUUID())).status).toBe(404);
+    // Un poste de caisse n'ouvre pas la caisse d'un autre poste.
+    expect((await open(atPost, autre.id)).status).toBe(409);
+    const opened = await open(mine, comptoir.id);
+    expect(opened.status).toBe(201);
+    expect(opened.body).toMatchObject({ deviceId: comptoir.id, userName: 'Awa Ndiaye' });
+
+    expect((await sell(atPost, [{ method: 'cash', amountXof: 1500 }])).status).toBe(201);
+    expect((await sell(atOther, [{ method: 'cash', amountXof: 1500 }])).status).toBe(409);
+    const close = { countedXof: 11_000 };
+    expect((await call('POST', '/cash/sessions/current/close', close, atOther)).status).toBe(409);
+    const closed = await call('POST', '/cash/sessions/current/close', close, mine);
+    expect(closed.status).toBe(201);
+    expect(closed.body).toMatchObject({ closingExpectedXof: 11_500, closingGapXof: -500 });
+    const gaps = (await call('GET', '/cash/anomalies?status=open', undefined, mine))
+      .body as unknown as { gapXof: number }[];
+    expect(gaps.map((g) => g.gapXof)).toEqual([-500]);
+  });
 });
