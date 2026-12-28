@@ -154,6 +154,7 @@ export class CashMovementsService {
           client,
           auth,
           'Ouvrez votre caisse avant une entrée ou une sortie',
+          true,
         );
         const settings = await this.settingsWith(client);
         if (!settings.reasons[input.kind].includes(input.reason)) {

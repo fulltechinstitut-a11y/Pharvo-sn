@@ -18,26 +18,34 @@ caisses, stock, contrôles. Le poste de caisse sert à vendre ; le caissier a so
 5. **Utilisateurs**, **Rôles et permissions**, **Groupes et équipes** : créer chaque membre de
    l'équipe avec son rôle (caissier, pharmacien, gérant…). Une personne = un compte.
 6. **Caisses et sessions** : tout ce qui concerne les caisses. Créer les tiroirs, **ouvrir et
-   fermer sa caisse**, suivre celles de l'équipe, expliquer et clôturer les écarts. Les ventes se
+   fermer sa caisse**, noter une entrée ou une sortie d'argent, passer la caisse à un collègue,
+   suivre celles de l'équipe, expliquer et clôturer les écarts. Les ventes se
    font dans l'application de caisse, sur l'appareil choisi à l'ouverture.
 7. **Catalogue et lots** : produits, prix, codes-barres, **emplacement** (rayon), lots et dates
    de péremption. Un changement de prix demande un motif et reste dans l'historique.
 
 ## 2. Le quotidien
 
-| Besoin                                       | Module                                   |
-| -------------------------------------------- | ---------------------------------------- |
-| Vue de la journée (ventes, caisses, alertes) | **Tableau de bord**                      |
-| Ouvrir, fermer une caisse, régler un écart   | **Caisses et sessions**                  |
-| Contrôler la journée                         | **Journée de caisse**                    |
-| Valider annulations, remises, corrections    | **Validations en attente**               |
-| Ventes faites hors-ligne qui posent problème | **Ventes hors-ligne**                    |
-| Clients et crédit                            | **Clients et crédit**                    |
-| Ruptures, péremptions proches                | **Stock et alertes**                     |
-| Livraisons des fournisseurs                  | **Réceptions et fournisseurs**           |
-| Retrouver une opération, comparer            | **Investigation**                        |
-| Totaux par équipe, shift, personne ou poste  | **Investigation**, onglet **Comparatif** |
-| Qui a fait quoi, qui s'est connecté          | **Historique et accès**                  |
+| Besoin                                       | Module                                              |
+| -------------------------------------------- | --------------------------------------------------- |
+| Vue de la journée (ventes, caisses, alertes) | **Tableau de bord**                                 |
+| Ouvrir, fermer une caisse, régler un écart   | **Caisses et sessions**                             |
+| Tenir le cahier des ventes, total du jour    | **Registre des ventes**                             |
+| Contrôler la journée                         | **Journée de caisse**                               |
+| Valider annulations, remises, corrections    | **Validations en attente**                          |
+| Ventes faites hors-ligne qui posent problème | **Ventes hors-ligne**                               |
+| Clients et crédit                            | **Clients et crédit**                               |
+| Ruptures, péremptions proches                | **Stock et alertes**                                |
+| Livraisons des fournisseurs                  | **Réceptions et fournisseurs**                      |
+| Imprimer un bordereau ou une facture         | **Réceptions et fournisseurs**, ouvrir la réception |
+| Retrouver une opération, comparer            | **Investigation**                                   |
+| Totaux par équipe, shift, personne ou poste  | **Investigation**, onglet **Comparatif**            |
+| Qui a fait quoi, qui s'est connecté          | **Historique et accès**                             |
+
+**Registre des ventes** : l'équivalent du cahier papier. La personne qui tient une caisse y inscrit
+le client, les produits, le montant et, si elle veut, le numéro du ticket. PHARVO donne le total de
+chaque jour et la différence avec les ventes enregistrées. Le registre ne change **ni la caisse ni
+le stock**. Une erreur s'annule avec un motif ; la ligne reste visible.
 
 Toute opération sensible demande une **seconde personne** : personne ne valide sa propre
 demande. Les seuils (par exemple 10 000 F par défaut pour une sortie de caisse) se règlent dans

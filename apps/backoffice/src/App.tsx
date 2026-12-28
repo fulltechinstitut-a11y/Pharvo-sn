@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { MODULES, type ScreenId } from './modules';
 import { EmailModal } from './screens/AccountLinks';
 import { Login, MfaEnroll, MfaVerify } from './screens/Auth';
@@ -7,6 +7,7 @@ import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
 import { DashboardScreen } from './screens/Dashboard';
 import { DayReportScreen } from './screens/DayReport';
+import { SalesRegisterScreen } from './screens/SalesRegister';
 import { CatalogScreen } from './screens/Catalog';
 import { DevicesScreen } from './screens/Devices';
 import { GroupsScreen } from './screens/Groups';
@@ -43,6 +44,7 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   aisles: AislesScreen,
   receptions: ReceptionsScreen,
   cash: CashScreen,
+  register: SalesRegisterScreen,
   customers: CustomersScreen,
   day: DayReportScreen,
   validations: ValidationsScreen,
@@ -106,15 +108,20 @@ function Shell() {
     if (screen) window.location.hash = screen;
     setMenuOpen(false);
   }, [screen]);
-  // Bouton « retour » du navigateur ou lien direct (#catalog, #stock…).
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  });
+  // Bouton « retour » du navigateur ou lien direct (#catalog, #stock…). Écouteur posé une seule
+  // fois : reposé à chaque rendu, il manquerait l'événement qui redessine d'abord Root.
   useEffect(() => {
     const onHash = () => {
       const id = window.location.hash.slice(1) as ScreenId;
-      if (visible.some((m) => m.screen === id)) setScreen(id);
+      if (visibleRef.current.some((m) => m.screen === id)) setScreen(id);
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  });
+  }, []);
   const Screen = screen ? SCREENS[screen] : null;
   const roleNames = me.isOwner
     ? 'Titulaire'
@@ -125,7 +132,7 @@ function Shell() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
       {/* Téléphone et tablette : barre du haut, menu en tiroir. Ordinateur : menu fixe à gauche. */}
-      <header className="sticky top-0 z-30 flex items-center gap-3 bg-pharvo-700 px-4 py-3 text-white lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center gap-3 bg-pharvo-700 px-4 py-3 text-white lg:hidden print:hidden">
         <button
           type="button"
           onClick={() => setMenuOpen(true)}
@@ -155,7 +162,7 @@ function Shell() {
       )}
       <nav
         aria-label="Modules"
-        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-pharvo-700 p-4 text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-pharvo-700 p-4 text-white transition-transform print:hidden lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:translate-x-0 ${
           menuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -233,7 +240,7 @@ function Shell() {
         <EmailModal current={me.email ?? null} onClose={() => setChangingEmail(false)} />
       )}
       {changingPassword && <PasswordModal onClose={() => setChangingPassword(false)} />}
-      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+      <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8 print:p-0">
         {me.isOwner && me.email === null && (
           <div className="mb-6">
             <Notice>

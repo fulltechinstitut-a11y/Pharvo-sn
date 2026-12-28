@@ -37,6 +37,12 @@ import {
 } from '../ui';
 import { ExpiryBadge, StatTile } from './stock-ui';
 
+import {
+  ReceptionDocument,
+  ReceptionDocumentButtons,
+  type ReceptionDocumentKind,
+} from './ReceptionDocument';
+
 type Tab = 'receptions' | 'returns' | 'suppliers';
 const TABS: { value: Tab; label: string }[] = [
   { value: 'receptions', label: 'Réceptions' },
@@ -250,6 +256,7 @@ function ReceptionPage({ id, onBack }: { id: string | null; onBack: () => void }
     [currentId],
   );
   const { can } = useSession();
+  const [document, setDocument] = useState<ReceptionDocumentKind | null>(null);
 
   if (currentId && !detail.data) {
     return (
@@ -261,14 +268,20 @@ function ReceptionPage({ id, onBack }: { id: string | null; onBack: () => void }
     );
   }
   const r = detail.data;
+  if (r && document) {
+    return <ReceptionDocument r={r} kind={document} onBack={() => setDocument(null)} />;
+  }
   if (r && (r.status !== 'draft' || !can('reception', 'create'))) {
-    return <ReceptionView r={r} onBack={onBack} onChanged={detail.reload} />;
+    return (
+      <ReceptionView r={r} onBack={onBack} onChanged={detail.reload} onDocument={setDocument} />
+    );
   }
   return (
     <ReceptionEditor
       key={r ? `${r.id}:${r.version}` : 'new'}
       initial={r}
       onBack={onBack}
+      onDocument={setDocument}
       onSaved={(saved) => {
         if (saved.id !== currentId) setCurrentId(saved.id);
         else detail.reload();
@@ -292,10 +305,12 @@ function BackLink({ onBack }: { onBack: () => void }) {
 function ReceptionEditor({
   initial,
   onBack,
+  onDocument,
   onSaved,
 }: {
   initial: ReceptionDetail | null;
   onBack: () => void;
+  onDocument: (kind: ReceptionDocumentKind) => void;
   onSaved: (r: ReceptionDetail) => void;
 }) {
   const { can } = useSession();
@@ -368,7 +383,17 @@ function ReceptionEditor({
             ? `Brouillon créé par ${initial.createdByName} le ${formatDate(initial.createdAt)}. Le stock n'entrera qu'à la validation.`
             : 'Commencez par le document du fournisseur, puis ajoutez les produits du bon.'
         }
-        actions={initial && <StatusBadge status="draft" />}
+        actions={
+          initial && (
+            <>
+              <StatusBadge status="draft" />
+              {/* Les documents reprennent la version enregistrée : pas de tirage à moitié saisi. */}
+              {!dirty && initial.lines.length > 0 && (
+                <ReceptionDocumentButtons onOpen={onDocument} />
+              )}
+            </>
+          )
+        }
       />
 
       <Card className="mb-4 grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -743,10 +768,12 @@ function ReceptionView({
   r,
   onBack,
   onChanged,
+  onDocument,
 }: {
   r: ReceptionDetail;
   onBack: () => void;
   onChanged: () => void;
+  onDocument: (kind: ReceptionDocumentKind) => void;
 }) {
   const { can } = useSession();
   const [confirming, setConfirming] = useState(false);
@@ -759,6 +786,9 @@ function ReceptionView({
         actions={
           <>
             <StatusBadge status={r.status} />
+            {r.status !== 'cancelled' && r.lines.length > 0 && (
+              <ReceptionDocumentButtons onOpen={onDocument} />
+            )}
             {r.status === 'draft' && can('reception', 'validate') && (
               <Button disabled={!r.ready} onClick={() => setConfirming(true)}>
                 Valider la réception

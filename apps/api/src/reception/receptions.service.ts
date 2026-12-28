@@ -58,6 +58,8 @@ export interface ReceptionSummary {
 }
 
 export interface ReceptionDetail extends ReceptionSummary {
+  /** Nom de l'officine, pour le bordereau et la facture imprimés. */
+  pharmacyName: string;
   lines: ReceptionLineView[];
   /** Vrai si le brouillon peut être validé tel quel. */
   ready: boolean;
@@ -470,8 +472,13 @@ export class ReceptionsService {
         id,
       ])
     ).rows.map((l) => toLine(l, h.status, today));
+    const tenant = await client.query<{ name: string }>(
+      'SELECT t.name FROM receptions r JOIN tenants t ON t.id = r.tenant_id WHERE r.id = $1',
+      [id],
+    );
     return {
       ...toSummary(h, lines),
+      pharmacyName: tenant.rows[0]!.name,
       lines,
       ready: h.status === 'draft' && lines.length > 0 && lines.every((l) => !l.problems.length),
     };

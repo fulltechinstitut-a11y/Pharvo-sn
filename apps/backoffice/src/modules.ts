@@ -11,6 +11,7 @@ export type ScreenId =
   | 'aisles'
   | 'receptions'
   | 'cash'
+  | 'register'
   | 'customers'
   | 'day'
   | 'validations'
@@ -80,6 +81,16 @@ export const MODULES: NavItem[] = [
       { module: 'payment_correction', action: 'view' },
       { module: 'payment_correction', action: 'validate' },
       { module: 'settings', action: 'configure' },
+    ],
+  },
+  {
+    label: 'Registre des ventes',
+    sprint: 'S13',
+    screen: 'register',
+    requires: [
+      { module: 'cash_session', action: 'create' },
+      { module: 'cash_session', action: 'view' },
+      { module: 'cash_session', action: 'validate' },
     ],
   },
   {

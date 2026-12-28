@@ -24,3 +24,4 @@ export * from './exports';
 export * from './inventory';
 export * from './aisles';
 export * from './public-contacts';
+export * from './sales-register';
