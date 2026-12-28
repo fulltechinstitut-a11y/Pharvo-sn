@@ -68,12 +68,16 @@ Les raccourcis pré-remplissent un filtre de type d'opération :
 
 ### Comparatif
 
-`GET /api/investigation/compare?by=group|shift` compte les ventes, annulations, remises et écarts
+`GET /api/investigation/compare?by=group|shift|user|device` compte les ventes, annulations, remises et écarts
 de la période :
 
 - **par équipe :** selon l'appartenance de l'auteur au moment de l'opération. Les opérations
   d'une personne sans équipe sont comptées sous « Sans équipe ».
 - **par shift :** selon le créneau du shift (ADR-0016).
+- **par personne** (`by=user`, ajouté le 2026-12-28) : selon l'auteur ; un écart va au responsable
+  de la caisse. Les comptes actifs sans opération apparaissent à zéro.
+- **par poste** (`by=device`, ajouté le 2026-12-28) : selon l'appareil de la vente, de la demande
+  d'annulation ou de la session de caisse.
 
 Un **écart contesté**, c'est-à-dire une passation acceptée avec réserve, n'est **jamais imputé** :
 il est compté à part, « non attribué ».

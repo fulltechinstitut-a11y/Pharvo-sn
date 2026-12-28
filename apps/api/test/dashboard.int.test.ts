@@ -368,6 +368,38 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
         400,
       );
     });
+
+    it('totalise par personne et par poste, dans la portée du droit', async () => {
+      const compare = async (by: string, token = owner) =>
+        (await call('GET', `/investigation/compare?by=${by}`, undefined, token))
+          .body as CompareResult;
+      const people = await compare('user');
+      expect(people.rows[0]).toMatchObject({ name: 'Ibou Diallo', salesCount: 2, salesXof: 1800 });
+      expect(people.rows.find((r) => r.name === 'Awa Ndiaye')).toMatchObject({
+        salesCount: 1,
+        salesXof: 600,
+      });
+      // Une personne sans vente apparaît quand même, à zéro.
+      expect(people.rows.find((r) => r.name === 'Moussa Fall')).toMatchObject({ salesCount: 0 });
+      const team = await compare('user', lead);
+      expect(team.rows.map((r) => r.name).sort()).toEqual(['Ibou Diallo', 'Moussa Fall']);
+
+      const posts = await compare('device');
+      const post = posts.rows.find((r) => r.key === a.device.id)!;
+      expect(post).toMatchObject({ salesCount: 3, salesXof: 2400 });
+      // Mêmes annulations, remises et écarts que par personne : rien n'est perdu ni compté deux fois.
+      for (const k of [
+        'reversalsXof',
+        'discountsXof',
+        'gapsCount',
+        'shortXof',
+        'overXof',
+      ] as const) {
+        const sum = (rows: CompareResult['rows']) => rows.reduce((t, r) => t + r[k], 0);
+        expect(sum(posts.rows)).toBe(sum(people.rows));
+      }
+      expect((await compare('device', lead)).rows.reduce((t, r) => t + r.salesCount, 0)).toBe(2);
+    });
   });
   describe('exports', () => {
     const download = async (url: string, token = owner) => {
@@ -401,6 +433,9 @@ describe.skipIf(!hasDb)('tableau de bord (PostgreSQL)', () => {
       const pdf = await download('/exports/compare?format=pdf&by=group');
       expect(pdf.status).toBe(200);
       expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+      const byUser = (await download('/exports/compare?format=csv&by=user')).body.toString('utf8');
+      expect(byUser).toContain('Regroupement : par personne');
+      expect(byUser).toMatch(/Ibou Diallo;2;1800;/);
       const ind = await download('/exports/dashboard/net_revenue?format=csv');
       expect(ind.status).toBe(200);
       expect(ind.body.toString('utf8')).toContain('Formule :');

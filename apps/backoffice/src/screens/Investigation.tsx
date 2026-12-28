@@ -1,4 +1,6 @@
 import {
+  COMPARE_BY,
+  COMPARE_LABELS,
   INVESTIGATION_MAX_DAYS,
   INVESTIGATION_PRESET_LABELS,
   INVESTIGATION_PRESETS,
@@ -73,7 +75,7 @@ const SYNC_TONE = { online: 'slate', offline: 'teal', pending: 'amber' } as cons
 /**
  * Investigation (S11, 2e lot ; ADR-0026) : retrouver une opération par ticket, montant,
  * personne, produit ou identifiant, filtrer, ouvrir l'historique des opérations sensibles,
- * comparer équipes et shifts. Chaque résultat ouvre le détail de l'opération.
+ * comparer équipes, shifts, personnes et postes. Chaque résultat ouvre le détail de l'opération.
  */
 export function InvestigationScreen() {
   const [tab, setTab] = useState<'search' | 'compare'>('search');
@@ -88,7 +90,7 @@ export function InvestigationScreen() {
         {(
           [
             ['search', 'Recherche'],
-            ['compare', 'Comparatif équipes / shifts'],
+            ['compare', 'Comparatif'],
           ] as const
         ).map(([k, label]) => (
           <button
@@ -347,8 +349,11 @@ function Compare() {
             value={by}
             onChange={(e) => setBy(e.target.value as CompareBy)}
           >
-            <option value="group">Équipe</option>
-            <option value="shift">Shift</option>
+            {COMPARE_BY.map((k) => (
+              <option key={k} value={k}>
+                {COMPARE_LABELS[k].label}
+              </option>
+            ))}
           </select>
         </Field>
         <Field label="Du">
@@ -372,17 +377,14 @@ function Compare() {
       {r && (
         <Card>
           <p className="border-b border-slate-100 px-4 py-2 text-sm text-slate-600">
-            Du {formatDay(r.firstDay)} au {formatDay(r.lastDay)}.{' '}
-            {by === 'group'
-              ? 'Chaque opération compte pour l’équipe de son auteur au moment où elle a été faite.'
-              : 'Chaque opération compte pour le shift pendant lequel elle a été faite.'}
+            Du {formatDay(r.firstDay)} au {formatDay(r.lastDay)}. {COMPARE_LABELS[r.by].note}.
           </p>
           <div className="border-b border-slate-100 px-4 py-2">
             <ExportButtons path={`/exports/compare?${toQuery({ by, ...days })}`} />
           </div>
           <Table
             head={[
-              '',
+              COMPARE_LABELS[r.by].label,
               'Ventes',
               'Annulations et retours',
               'Remises',
@@ -410,7 +412,7 @@ function Compare() {
             ))}
           </Table>
           <p className="border-t border-slate-100 px-4 py-2 text-sm text-slate-600">
-            Écarts contestés (passation avec réserve), non attribués à une équipe :{' '}
+            Écarts contestés (passation avec réserve), non attribués :{' '}
             <strong>
               {r.unattributedGaps.count} · {formatXof(r.unattributedGaps.gapXof)}
             </strong>
