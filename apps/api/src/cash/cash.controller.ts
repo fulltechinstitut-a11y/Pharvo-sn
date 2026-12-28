@@ -130,6 +130,13 @@ export class CashController {
     return this.cash.listDrawers(auth);
   }
 
+  /** Postes de caisse actifs : pour ouvrir sa session depuis le back-office (ADR-0034). */
+  @Get('devices')
+  async devices(@CurrentAuth() auth: AuthContext) {
+    await this.perms.require(auth, 'cash_session', 'create');
+    return this.cash.listPosDevices(auth);
+  }
+
   @Post('drawers')
   async createDrawer(@CurrentAuth() auth: AuthContext, @Body() body: unknown) {
     await this.perms.require(auth, 'settings', 'configure');

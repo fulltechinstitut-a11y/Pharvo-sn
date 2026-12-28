@@ -203,7 +203,7 @@ export function DayReportScreen() {
           {r.openAnomalies.count > 0 && (
             <p className="text-sm text-amber-900" role="status">
               {r.openAnomalies.count} écart(s) de caisse à traiter, toutes dates confondues (
-              {signedXof(r.openAnomalies.gapXof)}) : voir « Écarts de caisse ».
+              {signedXof(r.openAnomalies.gapXof)}) : voir « Caisses et sessions ».
             </p>
           )}
           {r.offlineSales && r.offlineSales.unrecordedCount > 0 && (

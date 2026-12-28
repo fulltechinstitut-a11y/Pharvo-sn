@@ -28,6 +28,15 @@ import { governanceOp } from '../identity/governance';
 import { openAnomalyIfNeeded } from './anomaly.service';
 import { JournalService } from '../journal/journal.service';
 
+/** Appareil de type « back-office » : il peut ouvrir ou fermer la caisse d'un poste (ADR-0034). */
+async function isBackofficeDevice(client: PoolClient, deviceId: string): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM devices WHERE id = $1 AND kind = 'backoffice'`,
+    [deviceId],
+  );
+  return Boolean(rowCount);
+}
+
 export interface CashTotals {
   saleCount: number;
   salesTotalXof: number;
@@ -330,6 +339,15 @@ export class CashService {
 
   // --- Sessions de caisse --------------------------------------------------------------------
 
+  async listPosDevices(auth: AuthContext): Promise<{ id: string; name: string }[]> {
+    return this.db.withTenant(auth.tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string; name: string }>(
+        `SELECT id, name FROM devices WHERE kind = 'pos' AND status = 'active' ORDER BY name, id`,
+      );
+      return rows;
+    });
+  }
+
   /** Session ouverte de l'utilisateur connecté (null s'il n'en a pas). */
   async current(auth: AuthContext): Promise<CashSessionView | null> {
     return this.db.withTenant(auth.tenantId, async (client) => {
@@ -389,9 +407,22 @@ export class CashService {
         );
       }
 
+      const deviceId = input.deviceId ?? auth.deviceId;
+      if (deviceId !== auth.deviceId) {
+        if (!(await isBackofficeDevice(client, auth.deviceId))) {
+          throw new ConflictError('Un poste de caisse n’ouvre que sa propre session');
+        }
+        const target = await client.query(
+          `SELECT 1 FROM devices WHERE id = $1 AND kind = 'pos' AND status = 'active'`,
+          [deviceId],
+        );
+        if (!target.rowCount) throw new NotFoundError('Appareil de caisse introuvable');
+      }
+
       const op = {
         ...governanceOp(auth, 'cash.session.open', {
           drawerId: input.drawerId,
+          ...(deviceId === auth.deviceId ? {} : { forDeviceId: deviceId }),
           floatXof: input.floatXof,
           count: input.count,
         }),
@@ -409,7 +440,7 @@ export class CashService {
           auth.tenantId,
           input.drawerId,
           auth.userId,
-          auth.deviceId,
+          deviceId,
           input.floatXof,
           input.count ? JSON.stringify(input.count) : null,
         ],
@@ -420,8 +451,8 @@ export class CashService {
   }
 
   /**
-   * Fermeture par la personne responsable, sur le poste où la session a été ouverte : elle
-   * déclare les espèces comptées ; l'écart avec le fonds théorique est enregistré.
+   * Fermeture par la personne responsable, sur le poste de la session ou depuis le back-office
+   * (ADR-0034), jamais depuis un autre poste de caisse : elle déclare les espèces comptées ; l'écart avec le fonds théorique est enregistré.
    * Un écart ouvre une anomalie de caisse, suivie jusqu'à sa conclusion (ADR-0014).
    */
   async close(auth: AuthContext, input: CloseCashSessionInput): Promise<CashSessionView> {
@@ -435,7 +466,10 @@ export class CashService {
       );
       const session = rows[0];
       if (!session) throw new NotFoundError("Vous n'avez pas de session de caisse ouverte");
-      if (session.device_id !== auth.deviceId) {
+      if (
+        session.device_id !== auth.deviceId &&
+        !(await isBackofficeDevice(client, auth.deviceId))
+      ) {
         throw new ConflictError(
           'Votre session de caisse a été ouverte sur un autre poste : fermez-la depuis ce poste',
         );

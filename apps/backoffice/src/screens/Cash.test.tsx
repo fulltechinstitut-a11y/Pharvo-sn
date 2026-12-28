@@ -11,6 +11,10 @@ const totals = (cash: number) => ({
 });
 
 const ROUTES: Record<string, unknown> = {
+  '/cash/sessions/current': null,
+  '/cash/devices': [{ id: 'p1', name: 'Comptoir' }],
+  '/cash/anomalies?status=open': [],
+  '/cash/handovers?limit=20': [],
   '/cash/sessions?status=open': [
     {
       id: 's1',
@@ -53,6 +57,7 @@ const ROUTES: Record<string, unknown> = {
       openSession: { userName: 'Ibou Diallo', deviceName: 'Comptoir', openedAt: '' },
     },
     { id: 'd2', name: 'Caisse 2', status: 'maintenance', openSession: null },
+    { id: 'd3', name: 'Caisse 3', status: 'available', openSession: null },
   ],
   '/cash/settings': { lockMinutes: 10 },
   '/cash/movements?limit=50': [
@@ -150,6 +155,51 @@ describe('écran Caisses et sessions', () => {
     expect(
       ((await screen.findByLabelText('Délai (minutes, de 1 à 60)')) as HTMLInputElement).value,
     ).toBe('10');
+  });
+
+  it('ouvre sa caisse pour l’appareil où l’on vend', async () => {
+    const posts = renderAs(false, [{ module: 'cash_session', action: 'create' }]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ouvrir ma caisse' }));
+    // Une seule caisse libre et un seul appareil : déjà choisis.
+    await screen.findByRole('option', { name: 'Comptoir', hidden: true });
+    fireEvent.change(screen.getByLabelText(/Argent déjà dans le tiroir/), {
+      target: { value: '20 000' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir la caisse', hidden: true }));
+    await waitFor(() =>
+      expect(posts[0]).toMatchObject({
+        url: '/api/cash/sessions',
+        body: { drawerId: 'd3', deviceId: 'p1', floatXof: 20_000 },
+      }),
+    );
+  });
+
+  it('ferme sa caisse et montre l’écart', async () => {
+    const session = {
+      id: 's1',
+      drawerName: 'Caisse 1',
+      deviceName: 'Comptoir',
+      openedAt: '2026-12-09T08:00:00.000Z',
+    };
+    ROUTES['/cash/sessions/current'] = session;
+    try {
+      const posts = renderAs(false, [{ module: 'cash_session', action: 'create' }]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Fermer ma caisse' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Fermer la caisse', hidden: true }));
+      expect(await screen.findByText(/Indiquez l’argent compté/)).toBeTruthy();
+      expect(posts).toHaveLength(0);
+      fireEvent.change(screen.getByLabelText(/Argent compté/), { target: { value: '19500' } });
+      fireEvent.change(screen.getByLabelText(/Total Wave/), { target: { value: '500' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Fermer la caisse', hidden: true }));
+      await waitFor(() =>
+        expect(posts[0]).toMatchObject({
+          url: '/api/cash/sessions/current/close',
+          body: { countedXof: 19_500, electronic: { wave: 500, orange_money: 0, card: 0 } },
+        }),
+      );
+    } finally {
+      ROUTES['/cash/sessions/current'] = null;
+    }
   });
 
   it('le pharmacien consulte sans pouvoir modifier les caisses', async () => {

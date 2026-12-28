@@ -18,7 +18,6 @@ import {
   formatXof,
   inputClass,
   Modal,
-  PageHeader,
   useAction,
   useResource,
 } from '../ui';
@@ -65,7 +64,7 @@ type Pending = { anomaly: Anomaly; action: 'justify' | 'resolve' } | null;
  * Écarts de caisse (S8, ADR-0014) : chaque écart de fin de session ou réserve de passation
  * ouvre une anomalie. Le responsable la justifie ; une personne habilitée, non concernée, la clôt.
  */
-export function AnomaliesScreen() {
+export function AnomaliesSection() {
   const { me, can } = useSession();
   const [filter, setFilter] = useState<Filter>('open');
   const [pending, setPending] = useState<Pending>(null);
@@ -77,16 +76,11 @@ export function AnomaliesScreen() {
   const mayJustify = can('cash_session', 'create');
 
   return (
-    <>
-      <PageHeader
-        title="Écarts de caisse"
-        subtitle="Chaque écart constaté à la fermeture ou à la passation, et chaque réserve de l’entrant, est suivi ici jusqu’à sa conclusion. L’écart reste au nom de la personne responsable de la session."
-        actions={
-          <Button variant="secondary" onClick={list.reload}>
-            Actualiser
-          </Button>
-        }
-      />
+    <section className="mb-8">
+      <h2 className="font-semibold">Écarts de caisse</h2>
+      <p className="mb-3 mt-1 max-w-2xl text-sm text-slate-600">
+        La personne responsable explique l’écart, puis une autre personne habilitée le clôture.
+      </p>
       <div role="tablist" aria-label="Filtre" className="mb-4 flex flex-wrap gap-2">
         {FILTERS.map((f) => (
           <button
@@ -143,7 +137,7 @@ export function AnomaliesScreen() {
           }}
         />
       )}
-    </>
+    </section>
   );
 }
 

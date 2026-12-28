@@ -606,6 +606,17 @@ export function Home({
   useEffect(() => {
     if (canSell && canOpenCash) reloadSession();
   }, [canSell, canOpenCash, reloadSession]);
+  // Caisse ouverte ou fermée depuis le back-office (ADR-0034) : relue au retour sur cet écran.
+  useEffect(() => {
+    if (!canSell || !canOpenCash || offline) return;
+    // Une erreur passagère ne change rien : la vente en cours reste à l'écran.
+    const onFocus = () =>
+      void cachedGet<CashSession | undefined>('/cash/sessions/current', `cashSession:${cashier.id}`)
+        .then((s) => setSession(s ?? null))
+        .catch(() => undefined);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [canSell, canOpenCash, offline, cashier.id]);
 
   const byModule = new Map<PermissionModule, PermissionAction[]>();
   for (const p of perms?.permissions ?? [])

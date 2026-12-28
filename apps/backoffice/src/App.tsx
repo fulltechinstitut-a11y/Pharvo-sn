@@ -3,7 +3,6 @@ import { MODULES, type ScreenId } from './modules';
 import { EmailModal } from './screens/AccountLinks';
 import { Login, MfaEnroll, MfaVerify } from './screens/Auth';
 import { AislesScreen } from './screens/Aisles';
-import { AnomaliesScreen } from './screens/Anomalies';
 import { CashScreen } from './screens/Cash';
 import { CustomersScreen } from './screens/Customers';
 import { DashboardScreen } from './screens/Dashboard';
@@ -46,7 +45,6 @@ const SCREENS: Record<ScreenId, () => ReactElement> = {
   cash: CashScreen,
   customers: CustomersScreen,
   day: DayReportScreen,
-  anomalies: AnomaliesScreen,
   validations: ValidationsScreen,
   offline: OfflineSalesScreen,
   dashboard: DashboardScreen,

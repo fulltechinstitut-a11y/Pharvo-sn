@@ -17,24 +17,27 @@ caisses, stock, contrôles. Le poste de caisse sert à vendre ; le caissier a so
 4. **Postes (appareils)** : enregistrer chaque poste de caisse ; un poste perdu se révoque ici.
 5. **Utilisateurs**, **Rôles et permissions**, **Groupes et équipes** : créer chaque membre de
    l'équipe avec son rôle (caissier, pharmacien, gérant…). Une personne = un compte.
-6. **Caisses et sessions** : créer les tiroirs-caisses.
+6. **Caisses et sessions** : tout ce qui concerne les caisses. Créer les tiroirs, **ouvrir et
+   fermer sa caisse**, suivre celles de l'équipe, expliquer et clôturer les écarts. Les ventes se
+   font dans l'application de caisse, sur l'appareil choisi à l'ouverture.
 7. **Catalogue et lots** : produits, prix, codes-barres, **emplacement** (rayon), lots et dates
    de péremption. Un changement de prix demande un motif et reste dans l'historique.
 
 ## 2. Le quotidien
 
-| Besoin                                       | Module                                      |
-| -------------------------------------------- | ------------------------------------------- |
-| Vue de la journée (ventes, caisses, alertes) | **Tableau de bord**                         |
-| Contrôler une caisse, sa clôture             | **Journée de caisse**, **Écarts de caisse** |
-| Valider annulations, remises, corrections    | **Validations en attente**                  |
-| Ventes faites hors-ligne qui posent problème | **Ventes hors-ligne**                       |
-| Clients et crédit                            | **Clients et crédit**                       |
-| Ruptures, péremptions proches                | **Stock et alertes**                        |
-| Livraisons des fournisseurs                  | **Réceptions et fournisseurs**              |
-| Retrouver une opération, comparer            | **Investigation**                           |
-| Totaux par équipe, shift, personne ou poste  | **Investigation**, onglet **Comparatif**    |
-| Qui a fait quoi, qui s'est connecté          | **Historique et accès**                     |
+| Besoin                                       | Module                                   |
+| -------------------------------------------- | ---------------------------------------- |
+| Vue de la journée (ventes, caisses, alertes) | **Tableau de bord**                      |
+| Ouvrir, fermer une caisse, régler un écart   | **Caisses et sessions**                  |
+| Contrôler la journée                         | **Journée de caisse**                    |
+| Valider annulations, remises, corrections    | **Validations en attente**               |
+| Ventes faites hors-ligne qui posent problème | **Ventes hors-ligne**                    |
+| Clients et crédit                            | **Clients et crédit**                    |
+| Ruptures, péremptions proches                | **Stock et alertes**                     |
+| Livraisons des fournisseurs                  | **Réceptions et fournisseurs**           |
+| Retrouver une opération, comparer            | **Investigation**                        |
+| Totaux par équipe, shift, personne ou poste  | **Investigation**, onglet **Comparatif** |
+| Qui a fait quoi, qui s'est connecté          | **Historique et accès**                  |
 
 Toute opération sensible demande une **seconde personne** : personne ne valide sa propre
 demande. Les seuils (par exemple 10 000 F par défaut pour une sortie de caisse) se règlent dans

@@ -9,6 +9,8 @@ import {
 import { useState } from 'react';
 import { get, post } from '../api';
 import { useSession } from '../session';
+import { AnomaliesSection } from './Anomalies';
+import { MyCash } from './MyCash';
 import { CashMovementSettingsCard, CashMovementsSection } from './CashMovements';
 import { RecentHandovers } from './Handovers';
 import { PaymentCorrectionSettingsCard, PaymentCorrectionsSection } from './PaymentCorrections';
@@ -91,26 +93,35 @@ export function CashScreen() {
       canView ? get<CashSession[]>('/cash/sessions?status=closed&limit=20') : Promise.resolve([]),
     [canView],
   );
-  const drawers = useResource(() => get<Drawer[]>('/cash/drawers'));
+  const canOpen = can('cash_session', 'create');
+  const canSeeGaps = canView || canOpen || can('cash_session', 'validate');
+  const canListDrawers = canView || canOpen || canConfigure;
+  const drawers = useResource(
+    () => (canListDrawers ? get<Drawer[]>('/cash/drawers') : Promise.resolve([])),
+    [canListDrawers],
+  );
+  // Change après une ouverture ou une fermeture : recharge la liste des écarts.
+  const [gapsVersion, setGapsVersion] = useState(0);
+  const reloadAll = () => {
+    open.reload();
+    closed.reload();
+    drawers.reload();
+    setGapsVersion((v) => v + 1);
+  };
 
   return (
     <>
       <PageHeader
         title="Caisses et sessions"
-        subtitle="Chaque caissier ouvre sa caisse en déclarant le fonds initial. Les espèces attendues sont calculées à partir des ventes ; elles ne se saisissent jamais."
+        subtitle="Ouvrez et fermez votre caisse, suivez celles de l’équipe et réglez les écarts, au même endroit."
         actions={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              open.reload();
-              closed.reload();
-              drawers.reload();
-            }}
-          >
+          <Button variant="secondary" onClick={reloadAll}>
             Actualiser
           </Button>
         }
       />
+
+      {canOpen && <MyCash onChanged={reloadAll} />}
 
       {canView && (
         <section className="mb-8">
@@ -186,6 +197,8 @@ export function CashScreen() {
         </section>
       )}
 
+      {canSeeGaps && <AnomaliesSection key={gapsVersion} />}
+
       {canView && (
         <section className="mb-8">
           <h2 className="mb-3 font-semibold">Dernières sessions fermées</h2>
@@ -232,7 +245,7 @@ export function CashScreen() {
       {canSeeMovements && <CashMovementsSection />}
       {canSeeCorrections && <PaymentCorrectionsSection />}
 
-      <DrawersSection drawers={drawers} canConfigure={canConfigure} />
+      {canListDrawers && <DrawersSection drawers={drawers} canConfigure={canConfigure} />}
       {canConfigure && <LockSetting />}
       {canConfigure && <ShiftsSetting />}
       {canConfigure && <CashMovementSettingsCard />}

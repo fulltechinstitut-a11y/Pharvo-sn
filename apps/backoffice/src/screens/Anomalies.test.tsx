@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SessionProvider } from '../session';
-import { AnomaliesScreen, type Anomaly } from './Anomalies';
+import { AnomaliesSection, type Anomaly } from './Anomalies';
 
 const GAP: Anomaly = {
   id: 'a1',
@@ -65,7 +65,7 @@ function setup(userId: string, grants: { module: string; action: string }[], isO
       onRefresh={async () => undefined}
       onLogout={async () => undefined}
     >
-      <AnomaliesScreen />
+      <AnomaliesSection />
     </SessionProvider>,
   );
   return calls;
