@@ -328,6 +328,7 @@ export interface ReceptionSummary {
 }
 
 export interface ReceptionDetail extends ReceptionSummary {
+  pharmacyName: string;
   lines: ReceptionLine[];
   ready: boolean;
 }

@@ -24,6 +24,7 @@ import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { JournalService } from '../journal/journal.service';
 import { AnomalyService, openAnomalyIfNeeded } from './anomaly.service';
+import { isBackofficeDevice } from './open-session';
 import { CashService, reconcileElectronic, type CashSessionView } from './cash.service';
 
 export interface HandoverView {
@@ -207,7 +208,7 @@ export class HandoverService {
           return { ok: true, id: input.clientHandoverId };
         }
 
-        // Session du sortant, sur ce poste ; verrou : les ventes en cours se terminent d'abord.
+        // Session du sortant, sur ce poste ou depuis le back-office (ADR-0034) ; verrou : les ventes en cours se terminent d'abord.
         const { rows } = await client.query<{ id: string; device_id: string; drawer_id: string }>(
           `SELECT id, device_id, drawer_id FROM cash_sessions
            WHERE user_id = $1 AND status = 'open' FOR UPDATE`,
@@ -215,7 +216,10 @@ export class HandoverService {
         );
         const session = rows[0];
         if (!session) throw new NotFoundError("Vous n'avez pas de session de caisse ouverte");
-        if (session.device_id !== auth.deviceId) {
+        if (
+          session.device_id !== auth.deviceId &&
+          !(await isBackofficeDevice(client, auth.deviceId))
+        ) {
           throw new ConflictError(
             'Votre session de caisse a été ouverte sur un autre poste : passez-la depuis ce poste',
           );
@@ -257,7 +261,8 @@ export class HandoverService {
           );
           const ctx = {
             now: at,
-            deviceId: auth.deviceId,
+            // L'entrant vendra sur le poste de la session, pas sur le back-office.
+            deviceId: session.device_id,
             activeGroupIds: eff.activeGroups.map((g) => g.id),
             amountXof: null,
           };
@@ -355,7 +360,7 @@ export class HandoverService {
             auth.tenantId,
             session.drawer_id,
             check.userId,
-            auth.deviceId,
+            session.device_id,
             input.incoming.countedXof,
             input.incoming.count ? JSON.stringify(input.incoming.count) : null,
             at,
@@ -371,7 +376,7 @@ export class HandoverService {
             handoverOp.id,
             auth.tenantId,
             session.drawer_id,
-            auth.deviceId,
+            session.device_id,
             session.id,
             openOp.id,
             auth.userId,

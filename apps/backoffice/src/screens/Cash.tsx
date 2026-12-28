@@ -100,13 +100,13 @@ export function CashScreen() {
     () => (canListDrawers ? get<Drawer[]>('/cash/drawers') : Promise.resolve([])),
     [canListDrawers],
   );
-  // Change après une ouverture ou une fermeture : recharge la liste des écarts.
-  const [gapsVersion, setGapsVersion] = useState(0);
+  // Change après chaque action de caisse : recharge les écarts, passations et mouvements.
+  const [version, setVersion] = useState(0);
   const reloadAll = () => {
     open.reload();
     closed.reload();
     drawers.reload();
-    setGapsVersion((v) => v + 1);
+    setVersion((v) => v + 1);
   };
 
   return (
@@ -197,7 +197,7 @@ export function CashScreen() {
         </section>
       )}
 
-      {canSeeGaps && <AnomaliesSection key={gapsVersion} />}
+      {canSeeGaps && <AnomaliesSection key={`a${version}`} />}
 
       {canView && (
         <section className="mb-8">
@@ -241,8 +241,8 @@ export function CashScreen() {
         </section>
       )}
 
-      {canView && <RecentHandovers />}
-      {canSeeMovements && <CashMovementsSection />}
+      {canView && <RecentHandovers key={`h${version}`} />}
+      {canSeeMovements && <CashMovementsSection key={`m${version}`} />}
       {canSeeCorrections && <PaymentCorrectionsSection />}
 
       {canListDrawers && <DrawersSection drawers={drawers} canConfigure={canConfigure} />}

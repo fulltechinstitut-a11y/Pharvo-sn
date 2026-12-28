@@ -180,10 +180,15 @@ describe('écran Caisses et sessions', () => {
       drawerName: 'Caisse 1',
       deviceName: 'Comptoir',
       openedAt: '2026-12-09T08:00:00.000Z',
+      totals: totals(1_000),
     };
     ROUTES['/cash/sessions/current'] = session;
     try {
       const posts = renderAs(false, [{ module: 'cash_session', action: 'create' }]);
+      await screen.findByRole('button', { name: 'Fermer ma caisse' });
+      // Sans les droits correspondants, ni mouvement ni passation.
+      expect(screen.queryByRole('button', { name: 'Entrée / sortie' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Passer la caisse' })).toBeNull();
       fireEvent.click(await screen.findByRole('button', { name: 'Fermer ma caisse' }));
       fireEvent.click(screen.getByRole('button', { name: 'Fermer la caisse', hidden: true }));
       expect(await screen.findByText(/Indiquez l’argent compté/)).toBeTruthy();
@@ -195,6 +200,70 @@ describe('écran Caisses et sessions', () => {
         expect(posts[0]).toMatchObject({
           url: '/api/cash/sessions/current/close',
           body: { countedXof: 19_500, electronic: { wave: 500, orange_money: 0, card: 0 } },
+        }),
+      );
+    } finally {
+      ROUTES['/cash/sessions/current'] = null;
+    }
+  });
+
+  it('enregistre une sortie et passe la caisse à un collègue', async () => {
+    ROUTES['/cash/sessions/current'] = {
+      id: 's1',
+      drawerName: 'Caisse 1',
+      deviceName: 'Comptoir',
+      openedAt: '2026-12-09T08:00:00.000Z',
+      totals: totals(1_000),
+    };
+    try {
+      const posts = renderAs(false, [
+        { module: 'cash_session', action: 'create' },
+        { module: 'cash_movement', action: 'create' },
+        { module: 'handover', action: 'create' },
+      ]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Entrée / sortie' }));
+      await screen.findByRole('option', { name: 'Petite dépense', hidden: true });
+      const save = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Enregistrer', hidden: true }));
+      const amount = screen.getByLabelText('Montant (F CFA)');
+      fireEvent.change(amount, { target: { value: '99000' } });
+      save();
+      expect(await screen.findByText(/Il n’y a que 21\s000/)).toBeTruthy();
+      fireEvent.change(amount, { target: { value: '2 000' } });
+      save();
+      await waitFor(() =>
+        expect(posts[0]).toMatchObject({
+          url: '/api/cash/movements',
+          body: { kind: 'out', amountXof: 2_000, reason: 'Petite dépense', approver: null },
+        }),
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Passer la caisse' }));
+      fireEvent.change(screen.getByLabelText(/Argent compté/), { target: { value: '19000' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Suivant', hidden: true }));
+      fireEvent.change(screen.getByLabelText('Son identifiant'), { target: { value: 'mame' } });
+      fireEvent.change(screen.getByLabelText('Son PIN ou mot de passe'), {
+        target: { value: '7391' },
+      });
+      fireEvent.change(screen.getByLabelText(/Argent recompté/), { target: { value: '18500' } });
+      const pass = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Valider la passation', hidden: true }));
+      pass();
+      // Comptes différents : rien n'est envoyé sans explication.
+      expect(await screen.findByText(/Les deux comptes sont différents/)).toBeTruthy();
+      expect(posts).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText('Explication de la différence'), {
+        target: { value: 'Un billet manque' },
+      });
+      pass();
+      await waitFor(() =>
+        expect(posts[1]).toMatchObject({
+          url: '/api/cash/sessions/current/handover',
+          body: {
+            outgoing: { countedXof: 19_000 },
+            incomingUser: { login: 'mame' },
+            incoming: { countedXof: 18_500, note: 'Un billet manque' },
+          },
         }),
       );
     } finally {

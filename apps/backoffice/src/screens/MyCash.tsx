@@ -3,10 +3,10 @@ import {
   PAYMENT_METHOD_LABELS,
   type CashDrawerStatus,
   type ElectronicAmounts,
-  type ElectronicMethod,
 } from '@pharvo/domain';
 import { useState, type FormEvent } from 'react';
 import { get, post } from '../api';
+import { useSession } from '../session';
 import {
   Badge,
   Button,
@@ -21,7 +21,16 @@ import {
   useAction,
   useResource,
 } from '../ui';
+import {
+  AmountField,
+  ElectronicFields,
+  EMPTY_ELECTRONIC,
+  parseElectronic,
+  toInt,
+} from './cashForm';
+import { HandoverDialog } from './HandoverDialog';
 import { signedXof } from './Handovers';
+import { MovementDialog } from './MovementDialog';
 
 /** Adresse de l'application de caisse ; VITE_POS_URL la remplace (ex. nouveau nom de domaine). */
 const POS_URL: string = import.meta.env.VITE_POS_URL ?? 'https://pharvo-caisse.vercel.app';
@@ -35,6 +44,7 @@ interface MySession {
   closingExpectedXof: number | null;
   closingGapXof: number | null;
   closingElectronic?: { gaps: ElectronicAmounts } | null;
+  totals: { expectedCashXof: number };
 }
 
 interface FreeDrawer {
@@ -43,11 +53,6 @@ interface FreeDrawer {
   status: CashDrawerStatus;
   openSession: { userName: string } | null;
 }
-
-const toInt = (v: string) => {
-  const n = Number(v.replace(/\s/g, ''));
-  return v.trim() === '' || !Number.isSafeInteger(n) || n < 0 ? null : n;
-};
 
 function PosLink({ children }: { children: string }) {
   return (
@@ -62,13 +67,16 @@ function PosLink({ children }: { children: string }) {
   );
 }
 
-/** Ouvrir et fermer sa propre caisse depuis le back-office (ADR-0034). */
+/** Sa propre caisse depuis le back-office : ouvrir, entrée ou sortie, passer, fermer (ADR-0034). */
 export function MyCash({ onChanged }: { onChanged: () => void }) {
   // Enveloppé : « aucune session » ne se confond pas avec « pas encore chargé ».
   const mine = useResource(async () => ({
     session: (await get<MySession | null | undefined>('/cash/sessions/current')) ?? null,
   }));
-  const [dialog, setDialog] = useState<'open' | 'close' | null>(null);
+  const { can } = useSession();
+  const [dialog, setDialog] = useState<'open' | 'close' | 'movement' | null>(null);
+  // Gardé à part : la passation affiche son résultat alors que la session est déjà close.
+  const [passing, setPassing] = useState<string | null>(null);
   const [closed, setClosed] = useState<MySession | null>(null);
   const session = mine.data?.session ?? null;
   const done = () => {
@@ -104,7 +112,27 @@ export function MyCash({ onChanged }: { onChanged: () => void }) {
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {session && <PosLink>Vendre</PosLink>}
+            <a
+              href="#register"
+              className="inline-flex items-center justify-center rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 transition-colors hover:bg-slate-50"
+            >
+              Registre des ventes
+            </a>
+            {session && (
+              <>
+                <PosLink>Vendre</PosLink>
+                {can('cash_movement', 'create') && (
+                  <Button variant="secondary" onClick={() => setDialog('movement')}>
+                    Entrée / sortie
+                  </Button>
+                )}
+                {can('handover', 'create') && (
+                  <Button variant="secondary" onClick={() => setPassing(session.drawerName)}>
+                    Passer la caisse
+                  </Button>
+                )}
+              </>
+            )}
             <Button onClick={() => setDialog(session ? 'close' : 'open')}>
               {session ? 'Fermer ma caisse' : 'Ouvrir ma caisse'}
             </Button>
@@ -121,6 +149,17 @@ export function MyCash({ onChanged }: { onChanged: () => void }) {
             done();
           }}
         />
+      )}
+      {dialog === 'movement' && session && (
+        <MovementDialog
+          drawerName={session.drawerName}
+          availableXof={session.totals.expectedCashXof}
+          onClose={() => setDialog(null)}
+          onDone={done}
+        />
+      )}
+      {passing && (
+        <HandoverDialog drawerName={passing} onClose={() => setPassing(null)} onDone={done} />
       )}
       {closed && <ClosedDialog session={closed} onClose={() => setClosed(null)} />}
     </section>
@@ -196,14 +235,12 @@ function OpenDialog({ onClose, onDone }: { onClose: () => void; onDone: () => vo
               ))}
             </select>
           </Field>
-          <Field label="Argent déjà dans le tiroir (F CFA)" hint="0 si le tiroir est vide.">
-            <input
-              className={inputClass}
-              inputMode="numeric"
-              value={float}
-              onChange={(e) => setFloat(e.target.value)}
-            />
-          </Field>
+          <AmountField
+            label="Argent déjà dans le tiroir (F CFA)"
+            hint="0 si le tiroir est vide."
+            value={float}
+            onChange={setFloat}
+          />
           <ErrorBox error={error} />
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={onClose}>
@@ -229,11 +266,7 @@ function CloseDialog({
   onDone: (s: MySession) => void;
 }) {
   const [counted, setCounted] = useState('');
-  const [electronic, setElectronic] = useState<Record<ElectronicMethod, string>>({
-    wave: '',
-    orange_money: '',
-    card: '',
-  });
+  const [electronic, setElectronic] = useState(EMPTY_ELECTRONIC);
   const [note, setNote] = useState('');
   const { busy, error, setError, run } = useAction();
 
@@ -241,12 +274,8 @@ function CloseDialog({
     e.preventDefault();
     const countedXof = toInt(counted);
     if (countedXof === null) return setError('Indiquez l’argent compté (0 si le tiroir est vide)');
-    const declared: ElectronicAmounts = { wave: 0, orange_money: 0, card: 0 };
-    for (const m of ELECTRONIC_METHODS) {
-      const n = electronic[m].trim() === '' ? 0 : toInt(electronic[m]);
-      if (n === null) return setError(`Montant ${PAYMENT_METHOD_LABELS[m]} invalide`);
-      declared[m] = n;
-    }
+    const declared = parseElectronic(electronic);
+    if (!declared) return setError('Montant électronique invalide');
     void run(async () =>
       onDone(
         await post<MySession>('/cash/sessions/current/close', {
@@ -266,25 +295,12 @@ function CloseDialog({
           Comptez l’argent du tiroir et recopiez vos relevés. L’écart éventuel est enregistré à
           votre nom.
         </p>
-        <Field label="Argent compté dans le tiroir (F CFA)">
-          <input
-            className={inputClass}
-            inputMode="numeric"
-            value={counted}
-            onChange={(e) => setCounted(e.target.value)}
-          />
-        </Field>
-        {ELECTRONIC_METHODS.map((m) => (
-          <Field key={m} label={`Total ${PAYMENT_METHOD_LABELS[m]} (F CFA)`}>
-            <input
-              className={inputClass}
-              inputMode="numeric"
-              placeholder="0"
-              value={electronic[m]}
-              onChange={(e) => setElectronic({ ...electronic, [m]: e.target.value })}
-            />
-          </Field>
-        ))}
+        <AmountField
+          label="Argent compté dans le tiroir (F CFA)"
+          value={counted}
+          onChange={setCounted}
+        />
+        <ElectronicFields value={electronic} onChange={setElectronic} />
         <Field label="Commentaire (facultatif)">
           <input
             className={inputClass}

@@ -6,11 +6,19 @@ import { CashMovementsService } from './cash-movements.service';
 import { CashController } from './cash.controller';
 import { CashService } from './cash.service';
 import { HandoverService } from './handover.service';
+import { SalesRegisterController } from './sales-register.controller';
+import { SalesRegisterService } from './sales-register.service';
 
 @Module({
   imports: [JournalModule, IdentityModule],
-  controllers: [CashController],
-  providers: [CashService, HandoverService, AnomalyService, CashMovementsService],
+  controllers: [CashController, SalesRegisterController],
+  providers: [
+    CashService,
+    HandoverService,
+    AnomalyService,
+    CashMovementsService,
+    SalesRegisterService,
+  ],
   exports: [CashService],
 })
 export class CashModule {}

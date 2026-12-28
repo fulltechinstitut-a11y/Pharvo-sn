@@ -26,16 +26,8 @@ import { DatabaseService } from '../database/database.service';
 import type { AuthContext } from '../identity/auth.types';
 import { governanceOp } from '../identity/governance';
 import { openAnomalyIfNeeded } from './anomaly.service';
+import { isBackofficeDevice } from './open-session';
 import { JournalService } from '../journal/journal.service';
-
-/** Appareil de type « back-office » : il peut ouvrir ou fermer la caisse d'un poste (ADR-0034). */
-async function isBackofficeDevice(client: PoolClient, deviceId: string): Promise<boolean> {
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM devices WHERE id = $1 AND kind = 'backoffice'`,
-    [deviceId],
-  );
-  return Boolean(rowCount);
-}
 
 export interface CashTotals {
   saleCount: number;

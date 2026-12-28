@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
+import { Root } from './Root';
 import { guessDeviceName } from './screens/Auth';
 
 const DEVICE = { id: '11111111-1111-4111-8111-111111111111', secret: 's' };
@@ -434,6 +435,37 @@ describe('Back-office App', () => {
     expect(screen.getAllByText('2 écarts').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Brouillon').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Nouvelle réception' })).toBeTruthy();
+  });
+
+  it('un lien interne (#registre, #rayons…) change vraiment d’écran', async () => {
+    localStorage.setItem('pharvo.device', JSON.stringify(DEVICE));
+    sessionStorage.setItem('pharvo.session', 'jeton');
+    window.location.hash = 'aisles';
+    mockApi({
+      '/auth/me': cashier,
+      '/auth/permissions': {
+        isOwner: false,
+        roles: [],
+        activeGroups: [],
+        permissions: [
+          { module: 'stock', action: 'view', scope: 'tenant', limits: {} },
+          { module: 'cash_session', action: 'create', scope: 'own', limits: {} },
+        ],
+      },
+      '/catalog/aisles': [],
+      '/catalog/aisles/overview': [],
+      '/sales-register': null,
+      '/sales-register/days': [],
+    });
+    // Dans un navigateur, Root redessine entre deux écouteurs : un écouteur reposé à chaque rendu
+    // manquerait l’événement (jsdom ne le reproduit pas). Il ne doit donc jamais être retiré.
+    const removed = vi.spyOn(window, 'removeEventListener');
+    render(<Root />);
+    expect(await screen.findByRole('heading', { name: 'Rayons' })).toBeTruthy();
+    window.location.hash = 'register';
+    expect(await screen.findByRole('heading', { name: 'Registre des ventes' })).toBeTruthy();
+    expect(removed.mock.calls.filter(([type]) => type === 'hashchange')).toEqual([]);
+    removed.mockRestore();
   });
 
   it('retourne à la connexion si la session est révoquée', async () => {

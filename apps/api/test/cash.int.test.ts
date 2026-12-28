@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import { dakarToday } from '@pharvo/domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module';
+import { DatabaseService } from '../src/database/database.service';
 import { BootstrapService, type BootstrapResult } from '../src/identity/bootstrap.service';
 import { currentTotp } from '../src/identity/secrets';
 import { acceptGivenPasswords } from './helpers';
@@ -443,5 +444,145 @@ describe.skipIf(!hasDb)('caisse H24 (PostgreSQL)', () => {
     const gaps = (await call('GET', '/cash/anomalies?status=open', undefined, mine))
       .body as unknown as { gapXof: number }[];
     expect(gaps.map((g) => g.gapXof)).toEqual([-500]);
+  });
+
+  it('back-office : sortie d’argent puis passation ; l’entrant vend sur le même poste', async () => {
+    const d = await call('POST', '/devices', { name: 'Comptoir 5', kind: 'pos' }, owner);
+    const poste = { id: (d.body.device as { id: string }).id, secret: d.body.secret as string };
+    const d2 = await call('POST', '/devices', { name: 'Comptoir 6', kind: 'pos' }, owner);
+    const ailleurs = {
+      id: (d2.body.device as { id: string }).id,
+      secret: d2.body.secret as string,
+    };
+    const sortant = await employee('fatou.sow', 'Fatou Sow', 'cashier', '2468');
+    await employee('omar.fall', 'Omar Fall', 'cashier', '8642');
+    const drawer = await call('POST', '/cash/drawers', { name: 'Caisse 35' }, owner);
+    const opened = await call(
+      'POST',
+      '/cash/sessions',
+      {
+        clientSessionId: randomUUID(),
+        drawerId: drawer.body.id,
+        deviceId: poste.id,
+        floatXof: 10_000,
+      },
+      sortant,
+    );
+    expect(opened.status).toBe(201);
+
+    const settings = (await call('GET', '/cash/movements/settings', undefined, sortant)).body;
+    const reason = (settings.reasons as { out: string[] }).out[0]!;
+    const move = () => ({ clientMovementId: randomUUID(), kind: 'out', amountXof: 1_000, reason });
+    const elsewhere = await loginOn(ailleurs, 'fatou.sow');
+    expect((await call('POST', '/cash/movements', move(), elsewhere)).status).toBe(409);
+    expect((await call('POST', '/cash/movements', move(), sortant)).status).toBe(201);
+    expect((await current(sortant)).totals.expectedCashXof).toBe(9_000);
+
+    const pass = (secret: string) => ({
+      clientHandoverId: randomUUID(),
+      clientSessionId: randomUUID(),
+      outgoing: { countedXof: 9_000 },
+      incomingUser: { login: 'omar.fall', secret },
+      incoming: { countedXof: 9_000 },
+    });
+    const url = '/cash/sessions/current/handover';
+    expect((await call('POST', url, pass('8642'), elsewhere)).status).toBe(409);
+    expect((await call('POST', url, pass('0000'), sortant)).status).toBe(403);
+    const done = await call('POST', url, pass('8642'), sortant);
+    expect(done.status).toBe(201);
+    expect(done.body.handover).toMatchObject({ deviceName: 'Comptoir 5', toUserName: 'Omar Fall' });
+    expect(done.body.opened).toMatchObject({ deviceId: poste.id, openingFloatXof: 9_000 });
+    const entrant = await loginOn(poste, 'omar.fall');
+    expect((await sell(entrant, [{ method: 'cash', amountXof: 1500 }])).status).toBe(201);
+  });
+
+  it('registre des ventes : total du jour, ticket vérifié, ligne annulée mais gardée', async () => {
+    const d = await call('POST', '/devices', { name: 'Comptoir 7', kind: 'pos' }, owner);
+    const poste = { id: (d.body.device as { id: string }).id, secret: d.body.secret as string };
+    await employee('aida.ndour', 'Aïda Ndour', 'cashier', '1357');
+    const autre = await employee('modou.gaye', 'Modou Gaye', 'cashier', '9753');
+    const aida = await loginOn(poste, 'aida.ndour');
+    const drawer = await call('POST', '/cash/drawers', { name: 'Caisse 36' }, owner);
+    const open = { clientSessionId: randomUUID(), drawerId: drawer.body.id, floatXof: 5_000 };
+    expect((await call('POST', '/cash/sessions', open, aida)).status).toBe(201);
+    const sale = await sell(aida, [{ method: 'cash', amountXof: 1500 }]);
+    expect(sale.status).toBe(201);
+    const sold = sale.body as unknown as { saleNo: number; totalXof: number };
+
+    const today = new Date(Date.now()).toISOString().slice(0, 10);
+    const line = (over: Record<string, unknown>) => ({
+      clientEntryId: randomUUID(),
+      day: today,
+      customerName: '',
+      customerPhone: '',
+      items: 'Doliprane 500 x1',
+      amountXof: sold.totalXof,
+      paymentMethod: 'cash',
+      ...over,
+    });
+    const add = (token: string, over: Record<string, unknown>) =>
+      call('POST', '/sales-register', line(over), token);
+    const read = async (token: string) => {
+      const res = await call('GET', `/sales-register?day=${today}`, undefined, token);
+      expect(res.status).toBe(200);
+      return res.body as unknown as {
+        everyone: boolean;
+        entries: { id: string; ticketCheck: string | null; cancelReason: string | null }[];
+        totals: { count: number; totalXof: number; byMethod: Record<string, number> };
+        sales: { count: number; netXof: number };
+      };
+    };
+
+    const id = randomUUID();
+    const first = {
+      clientEntryId: id,
+      customerName: 'Client Fictif',
+      customerPhone: '77 000 00 00',
+      saleNo: sold.saleNo,
+    };
+    expect((await add(aida, first)).status).toBe(201);
+    // Un renvoi du même envoi n'ajoute pas de seconde ligne.
+    expect((await add(aida, first)).status).toBe(201);
+    expect((await read(aida)).totals.totalXof).toBe(sold.totalXof);
+    expect((await read(aida)).sales).toEqual({ count: 1, netXof: sold.totalXof });
+
+    const wrong = await add(aida, { amountXof: 700, paymentMethod: 'wave', saleNo: sold.saleNo });
+    const missing = await add(aida, { amountXof: 300, saleNo: 999_999 });
+    expect([wrong.status, missing.status]).toEqual([201, 201]);
+    const full = await read(aida);
+    expect(full.entries.map((e) => e.ticketCheck)).toEqual(['match', 'different', 'missing']);
+    expect(full.totals).toMatchObject({ count: 3, totalXof: sold.totalXof + 1_000 });
+    expect(full.totals.byMethod.wave).toBe(700);
+
+    // Refus : date future, montant nul, champ inconnu.
+    expect((await add(aida, { day: '2999-01-01' })).status).toBe(400);
+    expect((await add(aida, { amountXof: 0 })).status).toBe(400);
+    expect((await add(aida, { tenantId: randomUUID() })).status).toBe(400);
+
+    // Un collègue ne voit ni n'annule les lignes d'autrui ; le titulaire voit tout.
+    const other = await read(autre);
+    expect(other).toMatchObject({ everyone: false, entries: [], sales: { count: 0, netXof: 0 } });
+    const cancel = (token: string, reason: string) =>
+      call('POST', `/sales-register/${wrong.body.id as string}/cancel`, { reason }, token);
+    expect((await cancel(autre, 'Erreur de saisie')).status).toBe(403);
+    expect((await cancel(aida, 'x')).status).toBe(400);
+    expect((await cancel(owner, 'Erreur de saisie')).status).toBe(201);
+    expect((await cancel(owner, 'Erreur de saisie')).status).toBe(409);
+    const all = await read(owner);
+    expect(all.everyone).toBe(true);
+    expect(all.entries.find((e) => e.id === wrong.body.id)?.cancelReason).toBe('Erreur de saisie');
+    expect(all.totals).toMatchObject({ count: 2, totalXof: sold.totalXof + 300 });
+    const days = await call('GET', '/sales-register/days', undefined, owner);
+    expect(days.body[0]).toEqual({ day: today, count: 2, totalXof: sold.totalXof + 300 });
+
+    // La base elle-même refuse de réécrire ou de supprimer une ligne ; la caisse n'a pas bougé.
+    const db = app.get(DatabaseService);
+    for (const sql of [
+      'UPDATE sales_register_entries SET amount_xof = 1 WHERE id = $1',
+      'DELETE FROM sales_register_entries WHERE id = $1',
+    ]) {
+      await expect(db.withTenant(a.tenantId, (c) => c.query(sql, [id]))).rejects.toThrow();
+    }
+    expect((await current(aida)).totals.expectedCashXof).toBe(5_000 + sold.totalXof);
   });
 });
