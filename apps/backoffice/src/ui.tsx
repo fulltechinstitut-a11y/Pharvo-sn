@@ -174,6 +174,28 @@ export function PageHeader({
   );
 }
 
+/**
+ * Couleurs des titres de cartes, tirées du logo : le vert des lettres, l'ambre et l'orange du « V »
+ * et de l'arc, et leurs nuances. Deux voisines alternent vert et orange. Contraste du texte : 4,5
+ * au moins.
+ */
+const TITLE_TONES = [
+  { title: 'bg-[#014734] text-white', edge: 'border-t-[#014734]' },
+  { title: 'bg-[#EC9604] text-[#00291D]', edge: 'border-t-[#EC9604]' },
+  { title: 'bg-[#1F7A55] text-white', edge: 'border-t-[#1F7A55]' },
+  { title: 'bg-[#C2460F] text-white', edge: 'border-t-[#C2460F]' },
+  { title: 'bg-[#8CC5A8] text-[#00291D]', edge: 'border-t-[#8CC5A8]' },
+  { title: 'bg-[#E77F04] text-[#00291D]', edge: 'border-t-[#E77F04]' },
+  { title: 'bg-[#5E7A1F] text-white', edge: 'border-t-[#5E7A1F]' },
+  { title: 'bg-[#FBD38A] text-[#00291D]', edge: 'border-t-[#FBD38A]' },
+  { title: 'bg-[#8A3208] text-white', edge: 'border-t-[#8A3208]' },
+] as const;
+
+export const titleTone = (index: number) => TITLE_TONES[index % TITLE_TONES.length]!;
+
+/** Forme des titres : un onglet accroché au bord gauche, arrondi à droite comme le « P » du logo. */
+export const titleShape = 'rounded-r-full py-1.5 pr-5 font-semibold';
+
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
     <div className={`rounded-lg bg-white shadow-sm ring-1 ring-slate-200 ${className}`}>

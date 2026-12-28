@@ -26,6 +26,8 @@ import {
   inputClass,
   Modal,
   PageHeader,
+  titleShape,
+  titleTone,
   useResource,
 } from '../ui';
 
@@ -255,8 +257,8 @@ export function DashboardScreen() {
       {!v && !view.error && <p className="text-sm text-slate-500">Chargement…</p>}
       {v && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {INDICATOR_KEYS.map((k) => (
-            <IndicatorCard key={k} k={k} v={v} onOpen={() => setOpen(k)} />
+          {INDICATOR_KEYS.map((k, i) => (
+            <IndicatorCard key={k} k={k} tone={titleTone(i)} v={v} onOpen={() => setOpen(k)} />
           ))}
         </div>
       )}
@@ -269,10 +271,12 @@ export function DashboardScreen() {
 
 function IndicatorCard({
   k,
+  tone,
   v,
   onOpen,
 }: {
   k: IndicatorKey;
+  tone: ReturnType<typeof titleTone>;
   v: DashboardView;
   onOpen: () => void;
 }) {
@@ -280,9 +284,9 @@ function IndicatorCard({
   const caveats = v.notDefinitive[k] ?? [];
   const f = figures(k, v);
   return (
-    <Card className="flex flex-col p-4">
-      <div className="flex items-start justify-between gap-2">
-        <h2 className="font-medium text-slate-700">{def.label}</h2>
+    <Card className={`flex flex-col border-t-4 p-4 ${tone.edge}`}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className={`-ml-4 pl-4 ${titleShape} ${tone.title}`}>{def.label}</h2>
         {caveats.length > 0 ? (
           <Badge tone="amber">Non définitif</Badge>
         ) : (

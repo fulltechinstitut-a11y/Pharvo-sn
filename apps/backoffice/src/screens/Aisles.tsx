@@ -15,6 +15,8 @@ import {
   Notice,
   PageHeader,
   Table,
+  titleShape,
+  titleTone,
   useAction,
   useResource,
 } from '../ui';
@@ -38,6 +40,9 @@ export function AislesScreen() {
     aisles.reload();
     overview.reload();
   };
+  // Couleur fixe par rayon : elle ne change pas quand on affiche les rayons désactivés.
+  const tones = new Map((overview.data ?? []).map((o, i) => [o.aisleId, titleTone(i)]));
+  const toneOf = (o: AisleOverview) => tones.get(o.aisleId) ?? titleTone(0);
   const byId = new Map((aisles.data ?? []).map((a) => [a.id, a]));
   const rows = (overview.data ?? []).filter(
     (o) => showArchived || o.status !== 'archived' || o.aisleId === null,
@@ -63,10 +68,10 @@ export function AislesScreen() {
       <ErrorBox error={overview.error ?? aisles.error ?? error} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Rayons actifs" value={active.length} />
-        <Kpi label="Produits en rupture" value={totals.outOfStock} tone="red" />
-        <Kpi label="Sous le seuil d’alerte" value={totals.belowThreshold} tone="amber" />
-        <Kpi label="Péremption proche" value={totals.expiringSoon} tone="amber" />
+        <Kpi index={0} label="Rayons actifs" value={active.length} />
+        <Kpi index={1} label="Produits en rupture" value={totals.outOfStock} tone="red" />
+        <Kpi index={2} label="Sous le seuil d’alerte" value={totals.belowThreshold} tone="amber" />
+        <Kpi index={3} label="Péremption proche" value={totals.expiringSoon} tone="amber" />
       </div>
 
       {overview.data && overview.data.length === 0 && (
@@ -92,15 +97,14 @@ export function AislesScreen() {
         {rows.map((o) => {
           const a = o.aisleId ? byId.get(o.aisleId) : undefined;
           return (
-            <Card key={o.aisleId ?? 'none'} className="p-3">
+            <Card key={o.aisleId ?? 'none'} className={`border-t-4 p-3 ${toneOf(o).edge}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="font-medium">
-                    {o.name} {o.status === 'archived' && <Badge>Désactivé</Badge>}
-                  </div>
-                  {a?.placement && <div className="text-xs text-slate-500">{a.placement}</div>}
+                  <h2 className={`-ml-3 w-fit pl-3 ${titleShape} ${toneOf(o).title}`}>{o.name}</h2>
+                  {o.status === 'archived' && <Badge>Désactivé</Badge>}
+                  {a?.placement && <div className="mt-1 text-xs text-slate-500">{a.placement}</div>}
                 </div>
-                <span className="text-sm text-slate-600">
+                <span className="shrink-0 pt-1.5 text-sm text-slate-600">
                   {o.products} produit{o.products > 1 ? 's' : ''}
                 </span>
               </div>
@@ -129,11 +133,12 @@ export function AislesScreen() {
             const a = o.aisleId ? byId.get(o.aisleId) : undefined;
             return (
               <tr key={o.aisleId ?? 'none'} className="align-top">
-                <td className="min-w-[14rem] px-4 py-3">
-                  <div className="font-medium">
-                    {o.name} {o.status === 'archived' && <Badge>Désactivé</Badge>}
+                <td className="min-w-[14rem] py-3 pr-4">
+                  <div className="flex items-center gap-2">
+                    <span className={`pl-4 ${titleShape} ${toneOf(o).title}`}>{o.name}</span>
+                    {o.status === 'archived' && <Badge>Désactivé</Badge>}
                   </div>
-                  <div className="text-xs text-slate-500">
+                  <div className="mt-1 pl-4 text-xs text-slate-500">
                     {o.aisleId === null
                       ? 'Produits rangés sans rayon'
                       : [a?.placement, a?.description].filter(Boolean).join(' · ')}
@@ -200,10 +205,12 @@ export function AislesScreen() {
 }
 
 function Kpi({
+  index,
   label,
   value,
   tone = 'slate',
 }: {
+  index: number;
   label: string;
   value: number;
   tone?: 'slate' | 'red' | 'amber';
@@ -215,8 +222,12 @@ function Kpi({
         ? 'text-red-700'
         : 'text-amber-700';
   return (
-    <Card className="p-3 sm:p-4">
-      <div className="text-xs text-slate-500">{label}</div>
+    <Card className={`border-t-4 p-3 sm:p-4 ${titleTone(index).edge}`}>
+      <h2
+        className={`-ml-3 w-fit pl-3 text-xs sm:-ml-4 sm:pl-4 sm:text-sm ${titleShape} ${titleTone(index).title}`}
+      >
+        {label}
+      </h2>
       <div className={`mt-1 text-2xl font-semibold ${color}`}>{value}</div>
     </Card>
   );
